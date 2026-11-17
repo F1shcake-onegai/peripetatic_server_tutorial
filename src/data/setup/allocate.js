@@ -7,7 +7,8 @@
 // close together for each device (plain pins first, see GPIO_TIERS); then the power and
 // ground pins nearest each device's GPIOs. A board that covers the header without
 // extension pins leaves no pins to wire anything else to. A plug on the header (the Touch
-// Display 2's power cable) keeps its pins for itself.
+// Display 2's power cable), or spring pins under the Pi (the UPS HUB), keeps its pins for
+// itself. I2C pins are never shared.
 import { BOARDS, GPIO_PREFERENCE, GPIO_TIERS, HEADER, pinDistance } from './header.js';
 import { DEVICES } from './devices.js';
 
@@ -38,16 +39,19 @@ import { DEVICES } from './devices.js';
  * @property {'3v3' | '5v'} [supply]  Power: the supply it takes
  * @property {number} [pullUp]   GPIO: ohms of its pull-up resistor to the breadboard's 3V3 rail (+)
  * @property {'fixed' | 'moved' | 'kept' | 'default' | 'auto' | 'header' | 'breadboard' | 'plug'} how
- *   plug: a wire of a plug on the header, on the pin the plug puts it
+ *   plug: a pin of a plug on the header (or of spring pins under the Pi), on the pin the plug
+ *   puts it
  * @property {boolean} [shared]  The pin is also used by another device
  */
 
 /**
  * @typedef {object} Breadboard
- * @property {boolean} required  A module sits on it (the ESP32 DevKit), or more than 2 modules
- *   take 3V3, or more than 2 take 5V, from the header (there are 2 of each pin). Then the
- *   modules on a supply with 2 or more go through a breadboard rail pair; a module alone on
- *   its supply is wired straight to the header. Otherwise the breadboard is optional.
+ * @property {boolean} required  A module sits on it (the ESP32 DevKit), or a supply has more
+ *   wires than free pins: its modules, plus the 3V3 rail's wire when pull-up resistors need it
+ *   (the header has 2 pins of each supply; a plug can take some). Then the modules on a
+ *   supply with 2 or more, or with more wires than free pins, go through a breadboard rail
+ *   pair; any other module alone on its supply is wired straight to the header. Otherwise
+ *   the breadboard is optional.
  * @property {{rail: '3v3' | '5v', supply: number, ground?: number, devices: string[], pullUps: string[], header?: string}[]} rails
  *   When required: for each rail pair, the header pins wired to it (supply, and ground when
  *   modules take power from it), the devices it powers, and the devices whose pull-up
@@ -85,7 +89,8 @@ const boardsWith = (has) => Object.values(BOARDS).filter(has).map((b) => b.name)
  * @typedef {object} Connector   A non-header connector given to a device
  * @property {string} device
  * @property {'pcie' | 'usb' | 'camera' | 'display'} kind
- * @property {string} name       e.g. 'PCIe', 'USB 1', 'CAM/DISP 0', 'Camera'
+ * @property {string} name       e.g. 'PCIe', 'USB 1', 'UPS HUB USB 1', 'CAM/DISP 0', 'Camera'
+ * @property {string} [on]       Id of the device whose USB ports it uses, instead of the Pi's
  */
 
 /**
@@ -180,8 +185,10 @@ export function allocate(selection, catalog = DEVICES) {
   // connector before cameras, because some connectors only take a camera.
   /** @type {Connector[]} */
   const connectors = [];
+  // A USB hub on the Pi (the UPS HUB) takes the Pi's USB: other USB devices plug into it.
+  const hub = chosen.find((c) => c.dev.hub && !wrongBoard.has(c.dev))?.dev;
   for (const kind of /** @type {const} */ (['pcie', 'usb'])) {
-    const has = board[kind];
+    const has = kind === 'usb' && hub ? /** @type {number} */ (hub.hub) : board[kind];
     const what = kind === 'pcie' ? 'PCIe connector' : 'USB port';
     const none = kind === 'pcie' ? `Requires a PCIe connector on ${boardsWith((b) => b.pcie > 0)}` : 'Requires a USB port';
     let used = 0;
@@ -190,7 +197,8 @@ export function allocate(selection, catalog = DEVICES) {
       for (let i = 0; i < (dev.uses?.[kind] ?? 0); i++) {
         if (used < has) {
           used++;
-          connectors.push({ device: dev.id, kind, name: kind === 'pcie' ? 'PCIe' : `USB ${used}` });
+          const name = kind === 'pcie' ? 'PCIe' : hub ? `${hub.short} USB ${used}` : `USB ${used}`;
+          connectors.push({ device: dev.id, kind, name, ...(kind === 'usb' && hub ? { on: hub.id } : {}) });
         } else {
           fail(dev, 'connector', has === 0 ? none : has === 1 ? `The only ${what} is in use` : `All ${what}s are in use`);
         }
@@ -220,15 +228,17 @@ export function allocate(selection, catalog = DEVICES) {
     }
   }
 
-  // Header coverage: one board without extension pins can sit on top; nothing can be
-  // wired to the header then.
+  // Header coverage: one top board, which is a board without extension pins or one that
+  // nothing can sit on; boards with extension pins stack under it. A board without
+  // extension pins leaves nothing to wire to the header (spring pins under the Pi still fit).
   const covers = (/** @type {Device} */ d) => Boolean(d.header?.covers);
-  const tops = chosen.filter((c) => covers(c.dev) && !c.dev.header?.passthrough);
+  const tops = chosen.filter((c) => covers(c.dev) && (!c.dev.header?.passthrough || c.dev.header?.top));
   for (const extra of tops.slice(1)) fail(extra.dev, 'twoHats', HAT_REASON);
-  if (tops.length) {
+  const blocker = chosen.find((c) => covers(c.dev) && !c.dev.header?.passthrough);
+  if (blocker) {
     for (const c of chosen) {
-      if (!covers(c.dev) && c.signals.some((s) => s.type !== 'analog')) {
-        fail(c.dev, 'covered', `GPIO header is covered by ${tops[0].dev.short}`);
+      if (!covers(c.dev) && !c.dev.plug?.under && c.signals.some((s) => s.type !== 'analog')) {
+        fail(c.dev, 'covered', `GPIO header is covered by ${blocker.dev.short}`);
       }
     }
   }
@@ -249,7 +259,7 @@ export function allocate(selection, catalog = DEVICES) {
     plugs.push({ device: dev.id, pins: dev.plug.pins });
   }
 
-  /** @type {Map<number, {device: Device, label: string, bus?: string}>} */
+  /** @type {Map<number, {device: Device, label: string}>} */
   const used = new Map();
 
   /**
@@ -260,11 +270,12 @@ export function allocate(selection, catalog = DEVICES) {
     const h = headerPin(gpio);
     if (!h) return `GPIO${gpio} is not on the header`;
     if (h.reserved) return `GPIO${gpio} is reserved`;
-    if (plugged.has(h.pin)) return `GPIO${gpio} is under ${plugged.get(h.pin)?.short}'s plug`;
+    const plug = plugged.get(h.pin);
+    if (plug && plug !== dev) return `GPIO${gpio} is used by ${plug.short}`;
     if (s.exclude?.includes(gpio)) return `can't use GPIO${gpio}`;
     const u = used.get(gpio);
-    if (u && !(s.bus && u.bus === s.bus)) return `GPIO${gpio} is used by ${u.device.short} ${u.label}`;
-    if (!u) used.set(gpio, { device: dev, label: s.label, bus: s.bus });
+    if (u) return `GPIO${gpio} is used by ${u.device.short} ${u.label}`;
+    used.set(gpio, { device: dev, label: s.label });
     return null;
   };
   const modeOf = new Map(chosen.map((c) => [c.dev, c.mode]));
@@ -275,11 +286,11 @@ export function allocate(selection, catalog = DEVICES) {
 
   /** @param {Device} dev @param {Signal} s @param {number} gpio @param {Assignment['how']} how */
   const assign = (dev, s, gpio, how) => {
-    const shared = used.get(gpio)?.device !== dev;
+    const pin = headerPin(gpio)?.pin;
+    const onPlug = pin !== undefined && plugged.get(pin) === dev;
     assignments.push({
       device: dev.id, signal: s.id, label: s.label, devicePin: s.devicePin, type: 'gpio', gpio,
-      ...(covers(dev) ? { how: 'header' } : { pin: headerPin(gpio)?.pin, how, ...(s.pullUp ? { pullUp: s.pullUp } : {}) }),
-      ...(shared ? { shared: true } : {}),
+      ...(covers(dev) ? { how: 'header' } : { pin, how: onPlug ? 'plug' : how, ...(s.pullUp ? { pullUp: s.pullUp } : {}) }),
     });
   };
 
@@ -412,11 +423,12 @@ export function allocate(selection, catalog = DEVICES) {
   //    A plug's wires take the pins the plug puts them on. Each other module's power uses
   //    the supply the viewer chose, or its default one; when a plug takes every pin of the
   //    default supply, the next supply it can run on.
-  //    A module that sits on the breadboard (the ESP32 DevKit), or more than 2 modules on one
-  //    supply (2 pins each): the breadboard is required. Each supply with 2 or more modules
-  //    gets a rail pair, wired to one supply pin and one ground pin; a module alone on its
-  //    supply keeps its own pins. Pull-up resistors go to the 3V3 rail's + strip, which then
-  //    gets a 3V3 pin even without modules on it (and no ground pin).
+  //    A module that sits on the breadboard (the ESP32 DevKit), or a supply with more wires
+  //    than free pins: the breadboard is required. Pull-up resistors go to the 3V3 rail's +
+  //    strip, which then gets a 3V3 pin even without modules on it (and no ground pin). Each
+  //    supply with 2 or more modules, or with more wires than free pins, gets a rail pair,
+  //    wired to one supply pin and one ground pin; a module alone on its supply otherwise
+  //    keeps its own pins.
   /** @type {Map<number, number>} */
   const pinUse = new Map();
   const uses = (/** @type {number} */ p) => pinUse.get(p) ?? 0;
@@ -463,9 +475,17 @@ export function allocate(selection, catalog = DEVICES) {
   for (const [dev, supply] of supplies) onSupply[supply].push(dev.id);
   const mounted = wired.filter((c) => c.dev.fit).map((c) => c.dev.id);
   const pulled = wired.filter((c) => c.signals.some((s) => s.pullUp));
+  /**
+   * More wires on the supply than free pins (its modules, and the pull-ups' rail), when it
+   * has a free pin to feed a rail at all @param {'3v3' | '5v'} supply
+   */
+  const over = (supply) => {
+    const free = freeOf(supply).length;
+    return free > 0 && onSupply[supply].length + (supply === '3v3' && pulled.length ? 1 : 0) > free;
+  };
   /** @type {Breadboard} */
   const breadboard = {
-    required: mounted.length > 0 || onSupply['3v3'].length > 2 || onSupply['5v'].length > 2,
+    required: mounted.length > 0 || over('3v3') || over('5v'),
     rails: [],
     bridge: false,
     mounted,
@@ -479,7 +499,7 @@ export function allocate(selection, catalog = DEVICES) {
   const order = [...wired].sort((a, b) => Number(supplies.has(a.dev)) - Number(supplies.has(b.dev)));
   if (breadboard.required) {
     for (const rail of /** @type {const} */ (['3v3', '5v'])) {
-      const ids = onSupply[rail].length >= 2 ? onSupply[rail] : [];
+      const ids = onSupply[rail].length >= 2 || over(rail) ? onSupply[rail] : [];
       const pullUps = rail === '3v3' ? pulled.map((c) => c.dev.id) : [];
       if (!ids.length && !pullUps.length) continue;
       const header = pullUpHeaders.size === 1 ? [...pullUpHeaders][0] : undefined;

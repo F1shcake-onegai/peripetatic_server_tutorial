@@ -101,7 +101,7 @@ test('combinations: each header pin has one job, on the right kind of pin', () =
   }
 });
 
-test('combinations: breadboard rule: required with the ESP32 or more than 2 modules on a supply; rails for 2 or more modules, and 3V3 for pull-ups', () => {
+test('combinations: breadboard rule: required with the ESP32 or more wires on a supply than free pins; rails for 2 or more modules or a full supply, and 3V3 for pull-ups', () => {
   for (const s of SETUPS) {
     const r = allocate({ board: s.board, devices: s.devices });
     const on = { '3v3': new Set(), '5v': new Set() };
@@ -109,14 +109,19 @@ test('combinations: breadboard rule: required with the ESP32 or more than 2 modu
     const mounted = s.devices.filter((d) => byId[d.id].fit).map((d) => d.id);
     const pulled = s.devices.filter((d) => signalsOf(byId[d.id], d.mode)?.some((x) => x.pullUp)).map((d) => d.id);
     assert.deepEqual(pulled.filter((id) => !mounted.includes(id)), [], `${name(s)}: pull-ups off the breadboard`);
-    const required = mounted.length > 0 || on['3v3'].size > 2 || on['5v'].size > 2;
+    // Free pins of each supply: the header's, less those a plug takes
+    const taken = r.plugs.flatMap((x) => x.pins);
+    const free = (/** @type {'3v3' | '5v'} */ x) => HEADER.filter((h) => h.kind === x && !taken.includes(h.pin)).length;
+    const over = (/** @type {'3v3' | '5v'} */ x) => free(x) > 0 && on[x].size + (x === '3v3' && pulled.length ? 1 : 0) > free(x);
+    const required = mounted.length > 0 || over('3v3') || over('5v');
     assert.equal(r.breadboard.required, required, name(s));
     assert.deepEqual(r.breadboard.mounted, mounted, name(s));
-    const rails = required ? /** @type {const} */ (['3v3', '5v']).filter((x) => on[x].size >= 2 || (x === '3v3' && pulled.length)) : [];
+    const shares = (/** @type {'3v3' | '5v'} */ x) => on[x].size >= 2 || (on[x].size > 0 && over(x));
+    const rails = required ? /** @type {const} */ (['3v3', '5v']).filter((x) => shares(x) || (x === '3v3' && pulled.length)) : [];
     assert.deepEqual(r.breadboard.rails.map((x) => x.rail), rails, name(s));
     for (const rail of r.breadboard.rails) {
       assert.deepEqual(rail.pullUps, rail.rail === '3v3' ? pulled : [], name(s));
-      assert.deepEqual(rail.devices, on[rail.rail].size >= 2 ? [...on[rail.rail]] : [], name(s));
+      assert.deepEqual(rail.devices, shares(rail.rail) ? [...on[rail.rail]] : [], name(s));
       assert.equal(rail.ground !== undefined, rail.devices.length > 0, `${name(s)}: ${rail.rail} rail ground`);
     }
     // Every pulled-up wire is on a module that sits on the breadboard, next to a + rail with 3V3

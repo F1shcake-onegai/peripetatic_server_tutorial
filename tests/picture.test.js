@@ -103,3 +103,13 @@ test('the display\'s power plug: 5V on pin 2, ground on pin 6, pin 4 covered', (
   assert.equal(views[3].badge, 'Display · Covered by the plug');
   assert.ok(views.every((v) => [2, 4, 6].includes(v.pin) || !v.users.length));
 });
+
+test('the UPS HUB\'s spring pins: pins 1 to 6 show it', () => {
+  const sel = { board: 'rpi-zero-2-w', devices: [{ id: 'seengreat-pi-zero-ups-usb-hub' }] };
+  const views = pinViews(sel, allocate(sel));
+  for (const p of [1, 2, 3, 4, 5, 6]) {
+    assert.deepEqual(views[p - 1].users.map((u) => [u.short, u.how]), [['UPS HUB', 'plug']], `pin ${p}`);
+  }
+  assert.deepEqual(views[2].users.map((u) => u.label), ['Battery monitor I2C SDA']);
+  assert.equal(views[6].users.length, 0);
+});

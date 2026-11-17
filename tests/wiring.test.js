@@ -61,7 +61,7 @@ test('wiring: required breadboard: rail wires first, then modules on the rail; a
   const steps = stepsFor(ids.map((id) => ({ id })));
   const board = steps.find((s) => s.kind === 'breadboard');
   assert.equal(board.required, true);
-  assert.deepEqual(board.over, [{ supply: '3v3', modules: 3 }]);
+  assert.deepEqual(board.over, [{ supply: '3v3', modules: 3, pins: 2 }]);
   const rails = steps.filter((s) => s.kind === 'rail');
   assert.deepEqual(rails.map((s) => [s.rail, s.side]), [['3v3', '+'], ['3v3', '−']]);
   assert.ok(steps.indexOf(rails[1]) < steps.findIndex((s) => s.kind === 'wire'));
@@ -96,4 +96,44 @@ test('wiring: a moved pin changes only that wire\'s key', () => {
   const after = stepsFor([{ id: ESP, mode: 'spi' }], { moved: { [`${ESP}.handshake`]: 5 } });
   const changed = before.filter((s, i) => s.key !== after[i].key).map((s) => s.signal);
   assert.deepEqual(changed, ['handshake']);
+});
+
+const HUB = 'seengreat-pi-zero-ups-usb-hub';
+const zero = (devices) => stepsFor(devices, { board: 'rpi-zero-2-w' });
+
+test('wiring: the UPS HUB comes first: the Pi sits on it; a USB device then plugs into the hub', () => {
+  const steps = zero([{ id: 'wifi-dongle' }, { id: HUB }]);
+  assert.deepEqual(steps.map((s) => [s.kind, s.device, s.connector]), [
+    ['start', undefined, undefined],
+    ['plug', HUB, undefined],
+    ['part', 'wifi-dongle', 'UPS HUB USB 1'],
+  ]);
+  assert.deepEqual(steps[1].pins, [1, 2, 3, 4, 5, 6]);
+  // Its spring pins are no wires, and nothing on it needs the breadboard
+  const esp = zero([{ id: HUB }, { id: ESP, mode: 'spi' }]);
+  assert.equal(esp.filter((s) => s.device === HUB).length, 1);
+  assert.equal(esp.at(-1).kind, 'usb');
+  assert.equal(esp.at(-1).connector, 'UPS HUB USB 1');
+});
+
+test('wiring: with the UPS HUB, one 3V3 pin is left: 2 modules on 3V3 need the breadboard', () => {
+  const one = zero([{ id: HUB }, { id: 'waveshare-tilt' }]);
+  assert.equal(one.find((s) => s.kind === 'breadboard')?.required, false);
+  const two = zero([{ id: HUB }, { id: 'waveshare-tilt' }, { id: 'waveshare-dht11' }]);
+  const board = two.find((s) => s.kind === 'breadboard');
+  assert.equal(board?.required, true);
+  assert.deepEqual(board?.over, [{ supply: '3v3', modules: 2, pins: 1 }]);
+  assert.equal(board?.shared, true);
+  assert.equal(board?.straight, false);
+  assert.deepEqual(two.filter((s) => s.kind === 'rail').map((s) => [s.rail, s.side]), [['3v3', '+'], ['3v3', '−']]);
+  assert.equal(two.find((s) => s.kind === 'rail')?.pin, 17);
+});
+
+test('wiring: the X728 is mounted before the AI HAT+ 2, which goes on top', () => {
+  const steps = stepsFor([{ id: 'ai-hat-plus-2' }, { id: 'geekworm-x728' }]);
+  assert.deepEqual(steps.map((s) => [s.kind, s.device, s.how]), [
+    ['start', undefined, undefined],
+    ['part', 'geekworm-x728', 'header'],
+    ['part', 'ai-hat-plus-2', 'header'],
+  ]);
 });

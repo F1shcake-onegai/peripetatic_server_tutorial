@@ -359,9 +359,10 @@ test('AI HAT+ 2 needs a Raspberry Pi 5', () => {
 const usesHeader = (d) => Boolean(d.header) || (d.modes ? true : d.signals.some((s) => s.type !== 'analog'));
 
 test('a board covering the header leaves nothing to wire; ribbon-cable devices still fit', () => {
-  for (const hat of ['ai-hat-plus-2', 'waveshare-2in13-touch-epaper-hat', 'pimoroni-inky-impression-7in3']) {
+  for (const hat of ['waveshare-2in13-touch-epaper-hat', 'pimoroni-inky-impression-7in3']) {
     const av = availability({ board: 'rpi5', devices: [{ id: hat }] });
-    for (const d of DEVICES.filter((x) => x.id !== hat)) {
+    // The UPS HUB needs a Pi Zero; the X728 is on the header too
+    for (const d of DEVICES.filter((x) => x.id !== hat && !x.boards?.includes('rpi-zero-2-w'))) {
       assert.equal(av[d.id].ok, !usesHeader(d), `${d.id} with ${hat}`);
     }
     const short = DEVICES.find((d) => d.id === hat)?.short;
@@ -561,4 +562,78 @@ test('Raspberry Pi Zero 2 W: the Wi-Fi dongle takes its only USB port; the ESP32
   assert.ok(r.ok);
   assert.deepEqual(r.connectors.map((c) => [c.device, c.name]), [['wifi-dongle', 'USB 1']]);
   assert.equal(availability({ board: 'rpi-zero-2-w', devices: [{ id: 'wifi-dongle' }] })[ESP].reason, 'Only one second network interface is allowed');
+});
+
+const HUB = 'seengreat-pi-zero-ups-usb-hub';
+const X728 = 'geekworm-x728';
+
+test('X728: on the header, its pins passing through; it reserves all of V2.5\'s GPIOs', () => {
+  const r = allocate({ board: 'rpi5', devices: [{ id: X728 }] });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  const gpios = r.assignments.filter((a) => a.device === X728 && a.type === 'gpio');
+  assert.deepEqual(gpios.map((a) => a.gpio).sort((a, b) => a - b), [2, 3, 5, 6, 12, 16, 20, 26]);
+  assert.ok(gpios.every((a) => a.how === 'header'));
+  assert.deepEqual(DEVICES.find((d) => d.id === X728)?.tracks, ['server']);
+});
+
+test('AI HAT+ 2: its pins pass through, but it is the top board: the X728 goes under it', () => {
+  assert.ok(allocate({ board: 'rpi5', devices: [{ id: X728 }, { id: 'ai-hat-plus-2' }] }).ok);
+  // Wires still reach the header through its pins
+  assert.ok(allocate({ board: 'rpi5', devices: [{ id: 'ai-hat-plus-2' }, { id: 'waveshare-tilt' }] }).ok);
+  // Another top board can't sit on it, nor it on another
+  const r = allocate({ board: 'rpi5', devices: [{ id: 'ai-hat-plus-2' }, { id: 'pimoroni-inky-impression-7in3' }] });
+  assert.deepEqual(r.errors.map((e) => [e.device, e.code]), [['pimoroni-inky-impression-7in3', 'twoHats']]);
+  assert.equal(availability({ board: 'rpi5', devices: [{ id: 'ai-hat-plus-2' }] })['pimoroni-inky-impression-7in3'].reason, HAT_REASON);
+});
+
+test('I2C pins are never shared', () => {
+  const r = allocate({ board: 'rpi5', devices: [{ id: X728 }, { id: 'waveshare-2in13-touch-epaper-hat' }] });
+  assert.ok(r.errors.some((e) => e.message === 'e-Paper HAT Touch I2C SDA: GPIO2 is used by X728 Battery and RTC I2C SDA'), JSON.stringify(r.errors));
+});
+
+test('UPS HUB: Pi Zero only; its spring pins take pins 1 to 6', () => {
+  assert.deepEqual(allocate({ board: 'rpi5', devices: [{ id: HUB }] }).errors.map((e) => e.reason), ['Requires Raspberry Pi Zero 2 W']);
+  const r = allocate({ board: 'rpi-zero-2-w', devices: [{ id: HUB }] });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  assert.deepEqual(r.plugs, [{ device: HUB, pins: [1, 2, 3, 4, 5, 6] }]);
+  const mine = r.assignments.filter((a) => a.device === HUB);
+  assert.deepEqual(mine.map((a) => a.pin).sort((a, b) => a - b), [1, 2, 3, 4, 5, 6]);
+  assert.ok(mine.every((a) => a.how === 'plug'));
+  assert.equal(r.breadboard.required, false);
+});
+
+test('UPS HUB: no 5V pin is left, so the PIR runs on 3V3, with a note', () => {
+  const r = allocate({ board: 'rpi-zero-2-w', devices: [{ id: HUB }, { id: PIR }] });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  const power = r.assignments.find((a) => a.device === PIR && a.type === 'power');
+  assert.deepEqual([power?.supply, power?.pin], ['3v3', 17]);
+  assert.deepEqual(r.warnings.filter((w) => w.device === PIR).map((w) => w.reason), ['Power is on 3V3 because UPS HUB uses the 5V pins']);
+  // 5V isn't offered
+  assert.deepEqual(supplyOptions({ board: 'rpi-zero-2-w', devices: [{ id: HUB }, { id: PIR }] }, PIR), ['3v3']);
+});
+
+test('UPS HUB: the e-Paper HAT and Inky need its I2C pins', () => {
+  const av = availability({ board: 'rpi-zero-2-w', devices: [{ id: HUB }] });
+  assert.equal(av['waveshare-2in13-touch-epaper-hat'].reason, 'Not enough GPIO pins for SPI and I2C');
+  assert.equal(av['pimoroni-inky-impression-7in3'].reason, 'Not enough GPIO pins for SPI and I2C');
+  assert.equal(availability({ board: 'rpi-zero-2-w', devices: [{ id: 'waveshare-2in13-touch-epaper-hat' }] })[HUB].reason, 'Not enough GPIO pins for I2C');
+  const r = allocate({ board: 'rpi-zero-2-w', devices: [{ id: HUB }, { id: 'waveshare-2in13-touch-epaper-hat' }] });
+  assert.ok(r.errors.some((e) => e.message === 'e-Paper HAT Touch I2C SDA: GPIO2 is used by UPS HUB'), JSON.stringify(r.errors));
+  // It sits under the Pi: a board on the header doesn't cover it
+  assert.ok(!r.errors.some((e) => e.device === HUB));
+});
+
+test('UPS HUB: one 3V3 pin left: the pull-ups\' rail takes it, and a module on 3V3 goes on the rail', () => {
+  const r = allocate({ board: 'rpi-zero-2-w', devices: [{ id: HUB }, { id: ESP, mode: 'spi' }, { id: 'waveshare-tilt' }] });
+  assert.ok(r.ok, JSON.stringify(r.errors));
+  assert.deepEqual(r.breadboard.rails.map((x) => [x.rail, x.supply, x.devices, x.pullUps]), [['3v3', 17, ['waveshare-tilt'], [ESP]]]);
+  assert.ok(r.assignments.filter((a) => a.device === 'waveshare-tilt' && a.type !== 'gpio').every((a) => a.rail === '3v3'));
+  // Without the UPS HUB, the tilt sensor keeps the other 3V3 pin
+  const pi = allocate({ board: 'rpi-zero-2-w', devices: [{ id: ESP, mode: 'spi' }, { id: 'waveshare-tilt' }] });
+  assert.deepEqual(pi.breadboard.rails.map((x) => x.devices), [[]]);
+});
+
+test('UPS HUB: USB devices use its 3 ports instead of the Pi\'s', () => {
+  const r = allocate({ board: 'rpi-zero-2-w', devices: [{ id: HUB }, { id: 'wifi-dongle' }] });
+  assert.deepEqual(r.connectors, [{ device: 'wifi-dongle', kind: 'usb', name: 'UPS HUB USB 1', on: HUB }]);
 });

@@ -173,7 +173,7 @@ export function mountPins(root) {
       <h3><button type="button" class="pst-part-name" id="pst-name-${id}" data-focus="${id}">${dot}${esc(d.short)}</button></h3>
       ${rows ? `<table><thead><tr><th>Signal</th><th>Device pin</th><th>Raspberry Pi</th></tr></thead><tbody>${rows}</tbody></table>` : ''}
       ${uses.length ? `<p class="pst-muted">Using ${esc(uses.join(', '))}</p>` : ''}
-      ${plug ? `<p class="pst-muted">Its plug covers pins ${pinList}</p>` : ''}
+      ${plug && d.plug ? `<p class="pst-muted">${esc(d.plug.note.replaceAll('{pins}', pinList))}</p>` : ''}
       ${notes.map((n) => `<p class="pst-muted">${esc(n)}</p>`).join('')}
     </section>`;
   };

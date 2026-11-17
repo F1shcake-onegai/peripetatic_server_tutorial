@@ -4,8 +4,8 @@
 // browser; a tick belongs to its wire, so moving a pin later un-ticks only that wire.
 // Chapter 0's own blocks are reused where they're marked with <WiringSource> (see that
 // component): the power-off sentence, the ESP32 notes and the AI HAT+ 2 mounting steps.
-// A device's own text in the catalog (`connect`, `plug.steps`) is used for its ribbon cable
-// and its plug.
+// A device's own text in the catalog (`connect`, `mount`, `plug.steps`) is used for its
+// ribbon cable, its board on the header and its plug.
 import { DEVICES, BOARDS, allocate, toSelection, pinViews, load, wiringSteps, RAIL_NAMES } from '../../data/setup/index.js';
 import { esc, ohms, local } from './common.js';
 import { alignBadges, headerMap, moduleColours } from './header-map.js';
@@ -112,6 +112,11 @@ export function mountWiring(root) {
   /** @type {Set<string>} */
   const introduced = new Set();
   const shortOf = (/** @type {string} */ id) => byId[id]?.short ?? id;
+  /** Where a device's USB cable goes: 'Pi', or a hub such as 'UPS HUB' @param {string} id */
+  const usbOn = (id) => {
+    const on = result.connectors.find((c) => c.device === id && c.kind === 'usb')?.on;
+    return on ? shortOf(on) : 'Pi';
+  };
   /** "Pi pin 15 (GPIO22)" @param {number} pin */
   const piPin = (pin) => `Pi pin ${pin} (${views[pin - 1]?.name ?? ''})`;
   /** A wire, "from → to" @param {string} from @param {string} to */
@@ -163,18 +168,20 @@ export function mountWiring(root) {
       } else if (dev.connect && s.connector) {
         const connector = s.connector;
         list.push({ key: s.key, device: dev.id, title: [document.createTextNode('Ribbon cable')], body: dev.connect.map((t) => p(t.replaceAll('{connector}', connector))) });
+      } else if (dev.mount && s.how === 'header') {
+        list.push({ key: s.key, device: dev.id, title: [document.createTextNode(`Mount the ${dev.short}`)], body: dev.mount.map(p) });
       } else {
         const how = {
           header: "Fit it onto the Pi's GPIO header.",
           pcie: "Connect it to the Pi's PCIe connector.",
           camera: `Connect its ribbon cable to the Pi's ${s.connector} connector.`,
           display: `Connect its ribbon cable to the Pi's ${s.connector} connector.`,
-          usb: 'Plug it into a USB port on the Pi.',
+          usb: `Plug it into a USB port on the ${usbOn(dev.id)}.`,
         }[s.how ?? 'header'];
         list.push({ key: s.key, device: dev.id, title: [document.createTextNode(dev.name)], body: [p(how)] });
       }
     } else if (s.kind === 'plug' && dev?.plug) {
-      list.push({ key: s.key, device: dev.id, title: [document.createTextNode('Power cable')], body: dev.plug.steps.map(p), pins: s.pins });
+      list.push({ key: s.key, device: dev.id, title: [document.createTextNode(dev.plug.title)], body: dev.plug.steps.map(p), pins: s.pins });
     } else if (s.kind === 'breadboard') {
       if (s.required) {
         list.push({
@@ -182,8 +189,9 @@ export function mountWiring(root) {
           title: [document.createTextNode('Breadboard')],
           body: [
             ...(s.mounted ?? []).map((id) => p(`The ${shortOf(id)} sits on the breadboard${result.breadboard.rails.some((r) => r.pullUps.includes(id)) ? ', and its pull-up resistors go to the + rail' : ''}.`)),
-            ...(s.over ?? []).map((o) => p(`The Pi has two ${RAIL_NAMES[o.supply]} pins, and ${o.modules} modules need ${RAIL_NAMES[o.supply]}.`)),
-            ...(s.powered ? [p("Modules that share a supply take power and ground from the breadboard's rails. A module alone on its supply is wired straight to the Pi.")] : []),
+            ...(s.over ?? []).map((o) => p(`The Pi has ${o.pins === 1 ? 'one free' : 'two'} ${RAIL_NAMES[o.supply]} pin${o.pins === 1 ? '' : 's'}, and ${o.modules} modules need ${RAIL_NAMES[o.supply]}.`)),
+            ...(s.shared ? [p("Modules that share a supply take power and ground from the breadboard's rails.")] : []),
+            ...(s.straight ? [p('A module alone on its supply is wired straight to the Pi.')] : []),
           ],
         });
       } else {
@@ -218,7 +226,7 @@ export function mountWiring(root) {
         ...(s.pin ? { pins: [s.pin] } : {}),
       });
     } else if (s.kind === 'usb' && dev) {
-      list.push({ key: s.key, device: dev.id, title: [document.createTextNode('USB cable')], body: [p(`Connect the ${shortOf(dev.id)} to a USB port on the Pi with a USB cable.`)] });
+      list.push({ key: s.key, device: dev.id, title: [document.createTextNode('USB cable')], body: [p(`Connect the ${shortOf(dev.id)} to a USB port on the ${usbOn(dev.id)} with a USB cable.`)] });
     }
   }
   const total = list.length;

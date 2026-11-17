@@ -20,7 +20,6 @@
  * @property {number} [fixed]      GPIO the signal must use
  * @property {number} [default]    GPIO used unless the viewer moves it (movable signals only)
  * @property {number[]} [exclude]  GPIOs a movable signal may never use
- * @property {string} [bus]        Signals on the same bus may share a GPIO (e.g. 'i2c')
  * @property {number} [preferredPin]  Physical pin for a power or ground signal
  */
 
@@ -28,6 +27,8 @@
  * @typedef {object} HeaderCoverage   For boards that sit on the 40-pin header
  * @property {boolean} covers       Sits on the header
  * @property {boolean} passthrough  Extension pins keep the header usable above it
+ * @property {boolean} [top]        Nothing can sit on it (e.g. its extension pins are too long),
+ *   so it is the top board; boards with extension pins go under it
  */
 
 /**
@@ -65,11 +66,18 @@
  * @property {Record<string, {label: string, protocol?: string, signals: Signal[]}>} [modes]  Choose one, e.g. SPI or SDIO
  * @property {Signal[]} [signals]
  * @property {DevicePin[]} [pinout]  The device's own headers, for the wiring steps
- * @property {{pins: number[], steps: string[]}} [plug]  A plug that sits on the header: the
- *   pins it covers (its power and ground signals name their pin with `pin`; nothing else can
- *   use any of them), and the text of its wiring step
+ * @property {{pins: number[], title: string, steps: string[], note: string, under?: boolean}} [plug]
+ *   A plug on some header pins, or spring pins under the Pi: the pins it takes (its power and
+ *   ground signals name their pin with `pin`, its GPIO signals are fixed to its pins; nothing
+ *   else can use any of them), the title and text of its wiring step, and the note on the
+ *   Assigned pins page ({pins} becomes the pin list). under: it sits under the Pi, so a board
+ *   covering the header doesn't cover it
  * @property {string[]} [connect]   Text of the wiring step for its ribbon cable, instead of the
  *   plain one; {connector} becomes the connector's name
+ * @property {string[]} [mount]     Text of the wiring step for a board on the header, instead of
+ *   the plain one
+ * @property {number} [hub]         USB ports it gives the Pi: USB devices plug into it instead
+ *   of the Pi's own ports
  * @property {string[]} [fit]       It sits on the breadboard, so the breadboard is required with it:
  *   the text of the wiring step that fits it there. Its wires start beside its pins.
  * @property {string[]} sources
@@ -204,13 +212,104 @@ export const DEVICES = [
     notes: ['A USB Wi-Fi dongle whose driver is built into the Linux kernel, so it works without installing anything.'],
   },
   {
+    id: 'seengreat-pi-zero-ups-usb-hub',
+    name: 'Pi Zero UPS USB HUB (SeenGreat)',
+    short: 'UPS HUB',
+    tracks: ['student'],
+    category: 'hat',
+    boards: ['rpi-zero-2-w'],
+    protocol: 'I2C',
+    // SeenGreat wiki 189 and its schematic: the Pi Zero is screwed on top of it, and spring
+    // pins touch header pins 1-6 (P2: 1 P-3V3, 2 and 4 5V, 3 SDA, 5 SCL, 6 GND) and the
+    // Zero's USB D+/D- pads. The 5V pins are its output, which powers the Pi. INA219 battery
+    // monitor at I2C address 0x43. Pins 1-6 are not used from the top (decided with the
+    // tutorial's author, 2026-11-17).
+    signals: [
+      { id: 'vcc3', label: 'Battery monitor power', devicePin: 'P-3V3', type: 'power', power: '3v3', pin: 1 },
+      { id: 'vcc5a', label: '5V to the Pi', devicePin: '5V', type: 'power', power: '5v', pin: 2 },
+      { id: 'vcc5b', label: '5V to the Pi', devicePin: '5V', type: 'power', power: '5v', pin: 4 },
+      { id: 'gnd', label: 'Ground', devicePin: 'GND', type: 'ground', pin: 6 },
+      fixed('sda', 'Battery monitor I2C SDA', 'SDA', 2),
+      fixed('scl', 'Battery monitor I2C SCL', 'SCL', 3),
+    ],
+    plug: {
+      pins: [1, 2, 3, 4, 5, 6],
+      under: true,
+      title: 'Under the Pi',
+      note: 'Its spring pins touch pins {pins}',
+      steps: [
+        'Slide the power switch on the UPS HUB to OFF.',
+        'Set the function switch to Pi Zero, so its USB ports belong to the Pi.',
+        "Line up the Pi's pins 1 to 6 with the UPS HUB's spring pins, then screw the Pi onto it with the M2.5 standoffs and screws. Tighten them corner to corner, in two rounds.",
+        'Insert the battery last, + to + and − to −.',
+      ],
+    },
+    hub: 3,
+    sources: [
+      'https://seengreat.com/wiki/189',
+      'https://seengreat.com/product/333/raspberry-pi-zero-ups-expansion-board-battery-backup-usb-hub-combo',
+      'https://seengreat.com/upload/file/131%20UPS/Pi%20Zero%20UPS%20HAT(C).pdf',
+    ],
+    notes: ['Battery monitor (INA219) on I2C address 0x43.'],
+  },
+  {
+    id: 'geekworm-x728',
+    name: 'X728 UPS (Geekworm)',
+    short: 'X728',
+    versions: 'V2.0 to V2.5',
+    tracks: ['server'],
+    category: 'hat',
+    // Geekworm wiki, X728-hardware "Pins and GPIO used": V2.0 moved power management from
+    // GPIO13 to GPIO26, V2.1 added the buzzer on GPIO20, V2.5 battery charging control on
+    // GPIO16 (only with the "CHG Ctrl" jumper open). All of V2.5's pins are reserved, which
+    // covers V2.0 to V2.3 too. It powers the Pi through pins 2 and 4, and its 40-pin header
+    // passes through. Names of GPIO5/12/26: Geekworm's x728-script (x728-pwr.service runs
+    // xPWR.sh with SHUTDOWN=5 and BOOT=12; xSoft.sh pulses BUTTON=26). I2C addresses: 0x36
+    // fuel gauge, 0x68 RTC.
+    header: { covers: true, passthrough: true },
+    signals: [
+      { id: 'vcc', label: '5V to the Pi', devicePin: '5V', type: 'power', power: '5v' },
+      ground(),
+      fixed('sda', 'Battery and RTC I2C SDA', 'SDA', 2),
+      fixed('scl', 'Battery and RTC I2C SCL', 'SCL', 3),
+      fixed('shutdown', 'Shutdown signal', 'SHUTDOWN', 5),
+      fixed('pld', 'Power loss detection', 'PLD', 6),
+      fixed('boot', 'Boot signal', 'BOOT', 12),
+      fixed('charge', 'Charging control', 'CHG Ctrl', 16),
+      fixed('buzzer', 'Buzzer', 'Buzzer', 20),
+      fixed('button', 'Software shutdown', 'BUTTON', 26),
+    ],
+    mount: [
+      'Screw the spacers to the Pi before you fit the X728. If the X728 touches the Pi\'s USB connector, it can burn a chip.',
+      'Fit the X728 onto the Pi\'s GPIO header, then screw it to the spacers.',
+      'Insert two 18650 batteries, + to + and − to −. Use batteries without a built-in protection circuit.',
+      'From now on, power the Pi through the X728\'s USB-C or DC jack, never through the Pi\'s own USB-C.',
+    ],
+    sources: [
+      'https://wiki.geekworm.com/X728',
+      'https://wiki.geekworm.com/X728-hardware',
+      'https://wiki.geekworm.com/X728-script',
+      'https://github.com/geekworm-com/x728-script',
+    ],
+    // PSU_MAX_CURRENT is kept here only, not in the tutorial (decided 2026-11-17): without it
+    // the Pi 5 warns about the power supply and gives USB devices 600 mA in total, which is
+    // enough for a Wi-Fi dongle (about 300 mA). Raspberry Pi docs: eeprom-bootloader.adoc
+    // (PSU_MAX_CURRENT) and power-supplies.adoc (1.6 A for USB only with a 5 A supply).
+    notes: [
+      'On a Raspberry Pi 5, add PSU_MAX_CURRENT=5000 with sudo rpi-eeprom-config -e. Otherwise the Pi reports that the power supply is not capable of supplying 5A.',
+      'Geekworm\'s scripts use GPIO chip 4 on a Raspberry Pi 5 (0 on earlier models).',
+    ],
+  },
+  {
     id: 'ai-hat-plus-2',
     name: 'AI HAT+ 2',
     short: 'AI HAT+ 2',
     tracks: ['server'],
     category: 'hat',
     boards: ['rpi5'],
-    header: { covers: true, passthrough: false },
+    // Its stacking header passes the GPIO pins through, but they are too long for another
+    // board on top: it is the top board (decided with the tutorial's author, 2026-11-17).
+    header: { covers: true, passthrough: true, top: true },
     uses: { pcie: 1 },
     // Like every HAT+, it has an ID EEPROM on ID_SD/ID_SC (GPIO0/GPIO1), which the firmware
     // reads over I2C at boot; those pins are reserved on the header anyway.
@@ -244,8 +343,8 @@ export const DEVICES = [
       fixed('rst', 'e-Paper reset', 'RST', 17),
       fixed('busy', 'BUSY', 'BUSY', 24),
       fixed('int', 'Touch interrupt', 'INT', 27),
-      { id: 'scl', label: 'Touch I2C SCL', devicePin: 'SCL', type: 'gpio', fixed: 3, bus: 'i2c' },
-      { id: 'sda', label: 'Touch I2C SDA', devicePin: 'SDA', type: 'gpio', fixed: 2, bus: 'i2c' },
+      { id: 'scl', label: 'Touch I2C SCL', devicePin: 'SCL', type: 'gpio', fixed: 3 },
+      { id: 'sda', label: 'Touch I2C SDA', devicePin: 'SDA', type: 'gpio', fixed: 2 },
       fixed('trst', 'Touch reset', 'TRST', 22),
     ],
     sources: [
@@ -277,8 +376,8 @@ export const DEVICES = [
       fixed('button-b', 'Button B', 'SW_B', 6),
       fixed('button-c', 'Button C', 'SW_C', 16),
       fixed('button-d', 'Button D', 'SW_D', 24),
-      { id: 'sda', label: 'EEPROM I2C SDA', devicePin: 'SDA', type: 'gpio', fixed: 2, bus: 'i2c' },
-      { id: 'scl', label: 'EEPROM I2C SCL', devicePin: 'SCL', type: 'gpio', fixed: 3, bus: 'i2c' },
+      { id: 'sda', label: 'EEPROM I2C SDA', devicePin: 'SDA', type: 'gpio', fixed: 2 },
+      { id: 'scl', label: 'EEPROM I2C SCL', devicePin: 'SCL', type: 'gpio', fixed: 3 },
     ],
     sources: [
       'https://shop.pimoroni.com/products/inky-impression-7-3',
@@ -325,6 +424,8 @@ export const DEVICES = [
     ],
     plug: {
       pins: [2, 4, 6],
+      title: 'Power cable',
+      note: 'Its plug covers pins {pins}',
       steps: [
         'Plug the small end of the power cable into J1 on the display.',
         'Fit the 3-pin end onto Pi pins 2, 4 and 6: red on pin 2 (5V power), black on pin 6 (Ground).',

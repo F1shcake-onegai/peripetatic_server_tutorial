@@ -1,7 +1,8 @@
 // @ts-check
 // The wiring steps of chapter 0 for a saved setup, from the planner's result:
 // 1. before you start (power off);
-// 2. parts that aren't wired with jumper wires, in catalog order: boards on the header,
+// 2. parts that aren't wired with jumper wires, in catalog order: what sits under the Pi
+//    first (the UPS HUB), then boards on the header (a top board after those it sits on),
 //    ribbon cables, USB devices; a plug on the header (the Touch Display 2's power cable)
 //    right after its part;
 // 3. the breadboard: required (then one step per rail wire, and the jumper between the + rails
@@ -10,6 +11,7 @@
 //    one wire per step (power, ground, then data), with a pin's pull-up resistor in the step
 //    of its wire. A USB cable (the ESP32's) comes after the module's wires.
 import { DEVICES } from './devices.js';
+import { HEADER } from './header.js';
 import { signalsOf } from './allocate.js';
 
 /** @typedef {import('./allocate.js').Result} Result */
@@ -23,10 +25,12 @@ import { signalsOf } from './allocate.js';
  * @property {'header' | 'pcie' | 'camera' | 'display' | 'usb'} [how]   part: how it connects
  * @property {string} [connector]   part/usb: the connector it uses, e.g. 'CAM/DISP 0'
  * @property {boolean} [required]   breadboard
- * @property {{supply: '3v3' | '5v', modules: number}[]} [over]   breadboard: supplies with
- *   more modules than the header has pins
+ * @property {{supply: '3v3' | '5v', modules: number, pins: number}[]} [over]   breadboard:
+ *   supplies with more modules than free pins on the header
  * @property {string[]} [mounted]   breadboard: devices that sit on it
  * @property {boolean} [powered]    breadboard: a module takes power from the Pi or the rails
+ * @property {boolean} [shared]     breadboard: modules take power from a rail
+ * @property {boolean} [straight]   breadboard: a module takes power straight from a Pi pin
  * @property {string[]} [pullUps]   rail: devices whose pull-ups go to its + strip
  * @property {string} [header]      rail: the device header on whose side the + rail is
  * @property {'3v3' | '5v'} [rail]   rail/wire: the breadboard rail pair
@@ -59,9 +63,11 @@ export function wiringSteps(selection, result, catalog = DEVICES) {
   const connectorsOf = (/** @type {string} */ id) => result.connectors.filter((c) => c.device === id);
   const wiresOf = (/** @type {string} */ id) => result.assignments.filter((a) => a.device === id && a.how !== 'header' && a.how !== 'plug' && (a.pin !== undefined || a.rail));
   const wired = devices.filter((d) => wiresOf(d.id).length > 0);
+  const first = (/** @type {import('./devices.js').Device} */ d) => (d.plug?.under ? 0 : d.header?.top ? 2 : 1);
+  const parts = [...devices].sort((a, b) => first(a) - first(b));
 
   // Parts without jumper wires
-  for (const d of devices) {
+  for (const d of parts) {
     if (wired.includes(d)) continue;
     const conn = connectorsOf(d.id);
     if (d.header?.covers) steps.push({ key: `part:${d.id}`, kind: 'part', device: d.id, how: 'header', ...(conn[0] ? { connector: conn[0].name } : {}) });
@@ -79,8 +85,13 @@ export function wiringSteps(selection, result, catalog = DEVICES) {
       const supply = a.rail ?? a.supply;
       if (supply) per[supply].add(a.device);
     }
-    const over = /** @type {const} */ (['3v3', '5v']).filter((s) => per[s].size > 2).map((s) => ({ supply: s, modules: per[s].size }));
-    steps.push({ key: 'breadboard', kind: 'breadboard', required: true, over, mounted: result.breadboard.mounted, powered: powered.length > 0 });
+    const taken = result.plugs.flatMap((x) => x.pins);
+    const free = (/** @type {'3v3' | '5v'} */ s) => HEADER.filter((h) => h.kind === s && !taken.includes(h.pin)).length;
+    const over = /** @type {const} */ (['3v3', '5v']).filter((s) => per[s].size > free(s)).map((s) => ({ supply: s, modules: per[s].size, pins: free(s) }));
+    steps.push({
+      key: 'breadboard', kind: 'breadboard', required: true, over, mounted: result.breadboard.mounted, powered: powered.length > 0,
+      shared: powered.some((a) => a.rail), straight: powered.some((a) => !a.rail),
+    });
     for (const r of result.breadboard.rails) {
       steps.push({
         key: `rail:${r.rail}+:${r.supply}`, kind: 'rail', rail: r.rail, side: '+', pin: r.supply,
