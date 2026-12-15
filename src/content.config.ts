@@ -14,6 +14,7 @@ export const collections = {
           .object({
             track: z.enum(['student', 'server']).optional(),
             hw: z.string().optional(),
+            sensors: z.enum(['one', 'many', 'any']).optional(),
           })
           .optional(),
       }),

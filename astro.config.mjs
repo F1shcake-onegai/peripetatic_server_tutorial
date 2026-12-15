@@ -39,6 +39,10 @@ export default defineConfig({
           items: ['guide/00-hardware', 'guide/01-raspberry-pi-os', 'guide/02-update', 'guide/03-zram'],
         },
         {
+          label: 'Camera and Display',
+          items: ['guide/camera-module-3', 'guide/touch-display-2'],
+        },
+        {
           label: 'Student Kit',
           items: [
             'guide/04-second-interface',
@@ -50,7 +54,7 @@ export default defineConfig({
         },
         {
           label: 'School Server',
-          items: ['guide/04-ai-hat', 'guide/05-reverse-proxy'],
+          items: ['guide/04-ai-hat', 'guide/x728-ups', 'guide/05-reverse-proxy'],
         },
       ],
     }),

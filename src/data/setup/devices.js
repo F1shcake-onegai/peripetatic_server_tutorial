@@ -80,6 +80,7 @@
  *   of the Pi's own ports
  * @property {string[]} [fit]       It sits on the breadboard, so the breadboard is required with it:
  *   the text of the wiring step that fits it there. Its wires start beside its pins.
+ * @property {string} [apiModule]    Python module name of its FastAPI script in ~/gpio, e.g. 'dht11_api'
  * @property {string[]} sources
  * @property {string[]} [notes]
  */
@@ -592,6 +593,7 @@ export const DEVICES = [
     short: 'Temp & Humidity Sensor',
     tracks: ['student'],
     category: 'sensor',
+    apiModule: 'dht11_api',
     signals: [vcc33, ground(), dout('DOUT', 'Data (single-wire)')],
     sources: ['https://www.waveshare.com/wiki/DHT11_Temperature-Humidity_Sensor'],
     notes: ['Power: 3.3 V to 5.5 V.'],

@@ -39,7 +39,7 @@ After the reboot, run:
 hailortcli fw-control identify
 ```
 
-The output shows the details of the AI HAT+ 2. `Serial Number`, `Part Number` and `Product Name` might show `<N/A>`. This is expected.
+This command should show the details of the AI HAT+ 2. It is expected that `Serial Number`, `Part Number` and `Product Name` might show `<N/A>`. This will have no effect in AI HAT+ 2 performance.
 
 ### Install the Hailo Ollama server {/* .step */}
 
@@ -51,7 +51,7 @@ sudo dpkg -i hailo_gen_ai_model_zoo_5.1.1_arm64.deb
 </TabItem>
 <TabItem label="Using v5.3.0 (for newer models and hailortcli monitor)">
 
-v5.3.0 is Hailo's own release. It adds the `qwen3:1.7b` model.[^2]
+v5.3.0 is Hailo's own release. It includes newer models like `qwen3:1.7b`, which is better for conversational uses.[^2] Hailo-10H accelerator chip on AI HAT+ 2 requires a precompiled HEF (Hailo Executable Format) to run an LLM, so upgrading hailort is the only way to get access to newer models. This version also adds support for `hailortcli monitor`, which shows on chip voltage, temperature, and resource utilization percentages.
 
 ### Remove the Raspberry Pi Hailo packages {/* .step */}
 

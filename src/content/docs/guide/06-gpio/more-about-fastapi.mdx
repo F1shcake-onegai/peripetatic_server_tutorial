@@ -1,0 +1,124 @@
+---
+title: "More about FastAPI"
+audience:
+  track: student
+  sensors: any
+---
+
+import Only from '../../../../components/Only.astro';
+
+<Only sensors="many">
+
+## Combining multiple sensors into one FastAPI server
+
+Since you selected more than one sensor, you do not need to run a separate server for each one. Every sensor guide keeps its helper function in its own file inside `~/gpio` (for example, `get_dht11` in `dht11_api.py`), so you can import them into one shared `~/gpio/api.py` file and give each sensor its own URL path.
+
+### Create the combined server {/* .step */}
+
+```bash
+nano ~/gpio/api.py
+```
+
+Add these lines, importing the helper function from each sensor API file you created.
+
+```python
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from dht11_api import get_dht11
+# from second_sensor_api import get_second_sensor
+
+app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/dht11")
+def read_dht11():
+    return get_dht11()
+
+
+# Add one @app.get(...) route for each extra sensor
+# @app.get("/second-sensor")
+# def read_second_sensor():
+#     return get_second_sensor()
+```
+
+### Test the combined server {/* .step */}
+
+```bash
+cd ~/gpio
+python3 -m uvicorn api:app --host 0.0.0.0 --port 8000
+```
+
+Each sensor is now reachable on the same port under its own path, such as `http://<hostname>.local:8000/dht11`. Press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-c">C</kbd> to stop before setting up the background service below.
+
+</Only>
+
+## Start the FastAPI server automatically on boot
+
+Running Uvicorn in a terminal stops the server as soon as you close the terminal or reboot the Pi. Registering it as a `systemd` service keeps it running in the background and starts it automatically on every boot.[^1]
+
+### Create the service file {/* .step */}
+
+First check your Raspberry Pi username if you are not sure what it is.
+
+```bash
+whoami
+```
+
+Create a new service file.
+
+```bash
+sudo nano /etc/systemd/system/sensor-api.service
+```
+
+Add these lines, replacing `<username>` with the output of `whoami`.<Only inline setup={false}> If you only have one sensor, replace `api:app` with that sensor's API file (for example, `dht11_api:app`).</Only>
+
+```ini
+[Unit]
+Description=Peripatetic Server Sensor API
+After=network.target
+
+[Service]
+Type=simple
+User=<username>
+WorkingDirectory=/home/<username>/gpio
+ExecStart=/usr/bin/python3 -m uvicorn ⟦sensor-api⟧:app --host 0.0.0.0 --port 8000
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Save and exit. `WorkingDirectory` sets the folder where Python looks for your scripts, and `Restart=on-failure` brings the server back up after 5 seconds if it crashes.[^1]
+
+### Enable and start the service {/* .step */}
+
+Reload `systemd` so it picks up the new file, then enable and start the service.[^1]
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now sensor-api.service
+```
+
+Check that the service is running.
+
+```bash
+sudo systemctl status sensor-api.service
+```
+
+Look for `active (running)` in green. Press `q` to exit the status view. Whenever you edit a Python file in `~/gpio`, restart the service so it loads your changes.
+
+```bash
+sudo systemctl restart sensor-api.service
+```
+
+To inspect live server logs if something goes wrong, run `journalctl -u sensor-api.service -f` and press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-c">C</kbd> to stop following the log.
+
+[^1]: [https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)

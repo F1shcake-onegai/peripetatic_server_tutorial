@@ -1,0 +1,230 @@
+---
+title: "Temperature-Humidity Sensor (DHT11)"
+audience:
+  hw: waveshare-dht11
+---
+
+import Pin from '../../../../components/Pin.astro';
+
+## Introduction
+
+The Waveshare DHT11 Temperature-Humidity Sensor measures air temperature from 0 °C to 50 °C (within ±2 °C) and relative humidity from 20% to 90% RH (within ±5% RH).[^1] The module runs on 3.3 V to 5.5 V and communicates over a single data pin (`DOUT`) with an onboard pull-up resistor.[^1]
+
+Wire the sensor to the Pi first, as described in [0. Hardware Preparation](../../00-hardware/). Its `DOUT` pin connects to GPIO<Pin signal="waveshare-dht11.dout" show="gpio" /> (pin <Pin signal="waveshare-dht11.dout" show="pin" />).
+
+## Reading the sensor in Python
+
+### How the single-wire protocol works
+
+Unlike I2C or SPI, the DHT11 uses its own **single-wire (single-bus)** protocol where the Raspberry Pi and the sensor take turns pulling the same data line LOW and HIGH.[^1] One full reading takes about 4 ms after the start signal and follows four stages.[^1]
+
+1. **Start signal (Pi to DHT11).** The data line rests HIGH because of the pull-up resistor. To request a reading, the Pi switches the pin to output, pulls it LOW for 20 ms (at least 18 ms), pulls it HIGH, and switches the pin back to input to release the line.[^1]
+2. **Response signal (DHT11 to Pi).** Within 20 to 40 µs, the DHT11 acknowledges by pulling the line LOW for about 80 µs, then HIGH for about 80 µs.[^1]
+3. **40-bit data transfer (5 bytes).** The DHT11 sends 40 bits in a row. Every bit starts with a 50 µs LOW pulse, followed by a HIGH pulse whose length determines the bit value. A HIGH pulse of 26 to 28 µs means `0`, while a HIGH pulse of about 70 µs means `1`. Checking whether the HIGH pulse lasts longer than 40 µs separates `0` from `1`.[^1]
+4. **Data layout and checksum.** The 40 bits form 5 bytes. Byte 0 is the humidity integer part, byte 1 is the humidity decimal part, byte 2 is the temperature integer part, byte 3 is the temperature decimal part, and byte 4 is a checksum equal to the lowest 8 bits of `byte 0 + byte 1 + byte 2 + byte 3`.[^1] Wait more than 1 second between readings so the sensor has time to sample again.[^1]
+
+### Install `lgpio` {/* .step */}
+
+Make sure the `lgpio` Python library is installed. It controls the Raspberry Pi's GPIO header directly on Raspberry Pi OS and works on both Raspberry Pi 5 and Raspberry Pi Zero 2 W.[^2]
+
+```bash
+sudo apt update
+sudo apt install -y python3-lgpio
+```
+
+### Create the Python script {/* .step */}
+
+The script below translates Waveshare's official DHT11 demo (`Temperature Humidity Sensor.py`, `dht11.c`, and `dht11.cpp` from the Waveshare wiki demo package) to run on a Raspberry Pi using `lgpio`.[^1][^2] It keeps the same three-step structure (`dht11_reset`, `dht11_check`, and `dht11_read`) and measures each HIGH pulse against the 40 µs threshold.
+
+```bash
+mkdir -p ~/gpio
+nano ~/gpio/temp_humid_dht11.py
+```
+
+Add these lines, then save and exit.
+
+```python
+import time
+import lgpio
+
+PIN = ⟦waveshare-dht11.dout:gpio⟧
+TIMEOUT_NS = 200_000  # 200 microseconds
+
+
+def _wait_for_level(handle, pin, level):
+    start = time.perf_counter_ns()
+    while lgpio.gpio_read(handle, pin) != level:
+        if time.perf_counter_ns() - start > TIMEOUT_NS:
+            return None
+    return time.perf_counter_ns() - start
+
+
+def dht11_reset(handle, pin):
+    lgpio.gpio_claim_output(handle, pin, 0)
+    time.sleep(0.02)  # Pull LOW for 20 ms (at least 18 ms)
+    lgpio.gpio_write(handle, pin, 1)
+    lgpio.gpio_free(handle, pin)
+    lgpio.gpio_claim_input(handle, pin)
+
+
+def dht11_check(handle, pin):
+    # Wait for DHT11 to pull LOW (~80 us), then HIGH (~80 us), then LOW to start bit 0
+    if _wait_for_level(handle, pin, 0) is None:
+        return False
+    if _wait_for_level(handle, pin, 1) is None:
+        return False
+    if _wait_for_level(handle, pin, 0) is None:
+        return False
+    return True
+
+
+def dht11_read(pin=PIN):
+    handle = lgpio.gpiochip_open(0)
+    try:
+        dht11_reset(handle, pin)
+        if not dht11_check(handle, pin):
+            return None, None
+
+        buf = [0, 0, 0, 0, 0]
+        for byte_idx in range(5):
+            for _ in range(8):
+                # Wait for the ~50 us LOW preamble to end
+                if _wait_for_level(handle, pin, 1) is None:
+                    return None, None
+                # Measure how long the HIGH pulse lasts
+                high_ns = _wait_for_level(handle, pin, 0)
+                if high_ns is None:
+                    return None, None
+
+                buf[byte_idx] <<= 1
+                if high_ns > 40_000:  # > 40 us is bit 1; 26-28 us is bit 0
+                    buf[byte_idx] |= 1
+
+        if ((buf[0] + buf[1] + buf[2] + buf[3]) & 0xFF) != buf[4]:
+            return None, None
+
+        humidity = buf[0] + buf[1] / 10
+        temperature = buf[2] + buf[3] / 10
+        return temperature, humidity
+    finally:
+        try:
+            lgpio.gpio_free(handle, pin)
+        except lgpio.error:
+            pass
+        lgpio.gpiochip_close(handle)
+
+
+if __name__ == "__main__":
+    while True:
+        temperature, humidity = dht11_read()
+        if temperature is None:
+            print("Transport Error")
+        else:
+            print(f"{temperature:3.1f} C  {humidity:3.1f}%")
+        # Delay more than 1 s so the DHT11 can respond to the next read
+        time.sleep(1.5)
+```
+
+`PIN` is set to GPIO<Pin signal="waveshare-dht11.dout" show="gpio" />, matching your setup.
+
+### Run the script {/* .step */}
+
+```bash
+python3 ~/gpio/temp_humid_dht11.py
+```
+
+The terminal prints a temperature and humidity line every 1.5 seconds, for example `24.0 C  55.0%`. Press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-c">C</kbd> to stop.
+
+:::note[Occasional `Transport Error` lines]
+Because Linux runs background tasks alongside Python, an occasional microsecond pulse can be interrupted and fail the checksum check. Printing `Transport Error` once in a while is expected and the next read recovers automatically. If every single line prints `Transport Error`, check the wiring to GPIO<Pin signal="waveshare-dht11.dout" show="gpio" /> (pin <Pin signal="waveshare-dht11.dout" show="pin" />).
+:::
+
+## Wrapping sensor data as HTTP-based API service
+
+If you have not installed FastAPI and Uvicorn yet, follow the install step in [6. Install GPIO Modules and Scripts](../#wrapping-sensor-data-as-an-http-based-api-service) first. That page also explains why an HTTP JSON API is used.
+
+### Create the FastAPI server {/* .step */}
+
+Create `~/gpio/dht11_api.py`. It imports `dht11_read` from `temp_humid_dht11.py`, reuses the last reading for 2 seconds so frequent browser refreshes do not overwhelm the DHT11, and retries automatically if Linux interrupts a read.[^3][^4]
+
+```bash
+nano ~/gpio/dht11_api.py
+```
+
+Add these lines, then save and exit.
+
+```python
+import threading
+import time
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from temp_humid_dht11 import dht11_read
+
+app = FastAPI()
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET"],
+    allow_headers=["*"],
+)
+
+_lock = threading.Lock()
+_last_time = 0.0
+_last_reading = None
+
+
+def get_dht11():
+    global _last_time, _last_reading
+    with _lock:
+        now = time.monotonic()
+        if _last_reading is not None and now - _last_time < 2.0:
+            return _last_reading
+
+        for _ in range(5):
+            temperature, humidity = dht11_read()
+            if temperature is not None:
+                _last_reading = {
+                    "temperature_c": temperature,
+                    "humidity_percent": humidity,
+                }
+                _last_time = time.monotonic()
+                return _last_reading
+            time.sleep(1.5)
+
+        raise HTTPException(status_code=503, detail="Could not read DHT11 sensor")
+
+
+@app.get("/dht11")
+def read_dht11():
+    return get_dht11()
+```
+
+### Start and test the API {/* .step */}
+
+Start Uvicorn from `~/gpio` so it can find `temp_humid_dht11.py` and `dht11_api.py`.[^3]
+
+```bash
+cd ~/gpio
+python3 -m uvicorn dht11_api:app --host 0.0.0.0 --port 8000
+```
+
+Open `http://<hostname>.local:8000/dht11` in a browser on the same network (or run `curl http://127.0.0.1:8000/dht11` in another terminal on the Pi). You should see JSON output like this.
+
+```json
+{"temperature_c":24.0,"humidity_percent":55.0}
+```
+
+From a webpage's JavaScript, you can read the sensor with `fetch()`.
+
+```js
+const response = await fetch("http://<hostname>.local:8000/dht11");
+const data = await response.json();
+console.log(data.temperature_c, data.humidity_percent);
+```
+
+Press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-c">C</kbd> in the terminal to stop the server. Once all your sensors are set up, continue to [More about FastAPI](../more-about-fastapi/) to keep the API running automatically on every boot.
+
+[^1]: [https://www.waveshare.com/wiki/DHT11_Temperature-Humidity_Sensor](https://www.waveshare.com/wiki/DHT11_Temperature-Humidity_Sensor)
+[^2]: [https://abyz.me.uk/lg/py_lgpio.html](https://abyz.me.uk/lg/py_lgpio.html)
+[^3]: [https://fastapi.tiangolo.com/](https://fastapi.tiangolo.com/)
+[^4]: [https://en.wikipedia.org/wiki/FastAPI](https://en.wikipedia.org/wiki/FastAPI)

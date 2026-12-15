@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
-import { headScript, visibilityCss, checkCondition } from '../src/data/setup/visibility.js';
+import { headScript, visibilityCss, checkCondition, sensorApiModule } from '../src/data/setup/visibility.js';
 import { DEVICES } from '../src/data/setup/index.js';
 
 /** Run the <head> script against a fake page with this localStorage content and page audience. */
@@ -36,6 +36,7 @@ test('head script: marks the setup and writes the tab choices', () => {
   assert.deepEqual({ ...marks }, {
     setup: '', board: 'rpi-zero-2-w', track: 'student',
     hw: 'esp32-c5-devkitc-1 waveshare-tilt', modes: 'esp32-c5-devkitc-1:sdio',
+    sensors: 'one',
   });
   assert.equal(items.get('starlight-synced-tabs__second-interface'), 'Using an ESP32 DevKit via GPIO');
   assert.equal(items.get('starlight-synced-tabs__esp-transport'), 'SDIO');
@@ -78,9 +79,30 @@ test('CSS: sidebar links and whole groups for the other track, and the off-setup
 });
 
 test('<Only> conditions: typos fail the build', () => {
-  assert.doesNotThrow(() => checkCondition({ hw: 'wifi-dongle', mode: 'esp32-c5-devkitc-1:spi', track: 'server' }));
+  assert.doesNotThrow(() => checkCondition({ hw: 'wifi-dongle', mode: 'esp32-c5-devkitc-1:spi', track: 'server', sensors: 'many' }));
   assert.throws(() => checkCondition({ hw: 'wifi-dongel' }), /unknown device/);
   assert.throws(() => checkCondition({ notHw: 'nope' }), /unknown device/);
   assert.throws(() => checkCondition({ mode: 'esp32-c5-devkitc-1:usb' }), /unknown mode/);
   assert.throws(() => checkCondition({ track: 'teacher' }), /unknown track/);
+  assert.throws(() => checkCondition({ sensors: 'two' }), /unknown sensors/);
+});
+
+test('sensor count marks, offSetup and FastAPI module selection', () => {
+  const none = JSON.stringify({ version: 1, track: 'student', devices: [{ id: 'wifi-dongle' }] });
+  const one = JSON.stringify({ version: 1, track: 'student', devices: [{ id: 'wifi-dongle' }, { id: 'waveshare-dht11' }] });
+  const many = JSON.stringify({ version: 1, track: 'student', devices: [{ id: 'waveshare-dht11' }, { id: 'adafruit-mini-pir-4871' }] });
+  assert.equal(runHead(none).marks.sensors, 'none');
+  assert.equal(runHead(one).marks.sensors, 'one');
+  assert.equal(runHead(many).marks.sensors, 'many');
+  assert.equal(runHead(none, { track: 'student', sensors: 'any' }).marks.offSetup, '');
+  assert.equal(runHead(one, { track: 'student', sensors: 'any' }).marks.offSetup, undefined);
+  assert.equal(runHead(one, { track: 'student', sensors: 'many' }).marks.offSetup, '');
+  assert.equal(runHead(many, { track: 'student', sensors: 'many' }).marks.offSetup, undefined);
+  assert.equal(sensorApiModule([{ id: 'wifi-dongle' }]), 'api');
+  assert.equal(sensorApiModule([{ id: 'wifi-dongle' }, { id: 'waveshare-dht11' }]), 'dht11_api');
+  assert.equal(sensorApiModule([{ id: 'waveshare-dht11' }, { id: 'adafruit-mini-pir-4871' }]), 'api');
+  const css = visibilityCss();
+  assert.ok(css.includes('html[data-setup]:not([data-sensors="many"]) [data-when-sensors="many"]'));
+  assert.ok(css.includes('html[data-setup][data-sensors="none"] [data-when-sensors="any"]'));
+  assert.ok(css.includes('html[data-setup]:not([data-hw~="rpi-camera-module-3"]):not([data-hw~="rpi-touch-display-2"]) .sidebar-content li:has(> details)'));
 });

@@ -11,6 +11,7 @@
 import { SETUP_KEY, load, safeLocalStorage, toSelection } from '../data/setup/store.js';
 import { allocate } from '../data/setup/allocate.js';
 import { formatPin, withPin } from '../data/setup/pins.js';
+import { sensorApiModule } from '../data/setup/visibility.js';
 
 /**
  * Hidden by the setup: inside a hidden <Only>, or in a tab the setup didn't choose (its
@@ -64,10 +65,12 @@ function fixPagination() {
   const marks = document.documentElement.dataset;
   const list = document.getElementById('pst-pages');
   if (marks.setup === undefined || !list) return;
-  /** @type {{href: string, label: string, track?: string, hw?: string}[]} */
+  /** @type {{href: string, label: string, track?: string, hw?: string, sensors?: string}[]} */
   const pages = JSON.parse(list.textContent || '[]');
   const hw = new Set((marks.hw ?? '').split(' ').filter(Boolean));
-  const shown = (/** @type {typeof pages[number]} */ p) => (!p.track || !marks.track || p.track === marks.track) && (!p.hw || hw.has(p.hw));
+  const sensors = marks.sensors;
+  const sensorsOk = (/** @type {string | undefined} */ s) => !s || !sensors || (s === 'any' ? sensors !== 'none' : sensors === s);
+  const shown = (/** @type {typeof pages[number]} */ p) => (!p.track || !marks.track || p.track === marks.track) && (!p.hw || hw.has(p.hw)) && sensorsOk(p.sensors);
   const here = pages.findIndex((p) => new URL(p.href, location.href).pathname === location.pathname);
   if (here < 0) return;
   for (const [rel, step] of /** @type {const} */ ([['prev', -1], ['next', 1]])) {
@@ -96,6 +99,13 @@ function fillPins() {
     const text = formatPin(a, el.dataset.show ?? 'pin');
     if (el.textContent === text) continue;
     el.textContent = text;
+    const figure = el.closest('figure');
+    if (figure) changed.add(figure);
+  }
+  const apiModule = sensorApiModule(setup.devices);
+  for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.pst-sensor-api'))) {
+    if (el.textContent === apiModule) continue;
+    el.textContent = apiModule;
     const figure = el.closest('figure');
     if (figure) changed.add(figure);
   }

@@ -3,3 +3,37 @@ title: "6. Install GPIO Modules and Scripts"
 audience:
   track: student
 ---
+
+import Only from '../../../components/Only.astro';
+
+Wire your modules first, as described in [0. Hardware Preparation](../00-hardware/). Each guide below uses the pins from your setup, which are listed on the [Assigned pins](../../setup/pins/) page.
+
+All scripts in this chapter are stored in `~/gpio`.
+
+## Wrapping sensor data as an HTTP-based API service
+
+A website runs its JavaScript inside the visitor's browser, so a webpage cannot read Raspberry Pi GPIO pins directly. Giving a webpage direct access to system hardware would also be unsafe.
+
+Instead, we run a small Python program on the Raspberry Pi using **FastAPI**[^1][^2] and **Uvicorn**. The Python program talks to the sensor and exposes a local web address (an HTTP endpoint) that returns the latest reading as **JSON** text, such as `{"temperature_c": 24.0, "humidity_percent": 55.0}`. Your website can then request that address with JavaScript `fetch()` without touching the GPIO hardware or system files directly.
+
+### Install FastAPI and Uvicorn {/* .step */}
+
+Run this once on your Raspberry Pi to install FastAPI and the Uvicorn web server from Raspberry Pi OS packages.[^3]
+
+```bash
+sudo apt update
+sudo apt install -y python3-fastapi python3-uvicorn
+```
+
+## Your modules
+
+Each sensor guide below includes a ready-to-run FastAPI script for that sensor. After you finish setting up your sensors, continue to [More about FastAPI](more-about-fastapi/) to combine multiple sensors (if you selected more than one) and start the API automatically on boot.
+
+<ul>
+  <Only hw="waveshare-dht11"><li><a href="temp-humid-dht11/">Temperature-Humidity Sensor (DHT11)</a></li></Only>
+  <Only sensors="any"><li><a href="more-about-fastapi/">More about FastAPI</a></li></Only>
+</ul>
+
+[^1]: [https://fastapi.tiangolo.com/](https://fastapi.tiangolo.com/)
+[^2]: [https://en.wikipedia.org/wiki/FastAPI](https://en.wikipedia.org/wiki/FastAPI)
+[^3]: [https://www.raspberrypi.com/documentation/computers/os.html#install-python-packages-using-apt](https://www.raspberrypi.com/documentation/computers/os.html#install-python-packages-using-apt)
