@@ -1,0 +1,118 @@
+---
+title: "Touch Display 2"
+audience:
+  hw: rpi-touch-display-2
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components';
+
+Touch Display 2 is a touchscreen with 720 x 1280 pixels, in a 5" and a 7" model. It takes its power from the Pi's GPIO header, so it needs no power supply of its own.[^1] This page checks that it works, then shows how to rotate the screen and its touch input.
+
+Connect the display first, as described in [0. Hardware Preparation](../00-hardware/).
+
+## Turn on the Pi {/* .step */}
+
+Connect the Pi to its power supply. The Raspberry Pi 5 detects the display by itself, so you don't need to change any settings.[^2] The display turns on when the Pi boots, but Raspberry Pi OS can take up to one minute to show anything on it.[^3]
+
+On the desktop, touch works like a mouse: you can select, drag, scroll, and press and hold to open menus. The display detects up to five fingers at once.[^1] An on-screen keyboard appears by itself when you can type, and hides when you can't.[^4]
+
+If the screen stays dark, check these:[^5]
+
+- The ribbon cable is fully inserted at both ends, with the metal contacts facing the right way.
+- Both ends of the power cable are fully inserted, and its 3-pin end is on pins 2, 4 and 6, with red on pin 2.
+- Raspberry Pi OS and the bootloader are up to date. Update Raspberry Pi OS as described in [2. Update and Upgrade](../02-update/), then update the bootloader and reboot:
+
+    ```bash
+    sudo rpi-eeprom-update -a
+    sudo reboot
+    ```
+
+## Rotate the screen {/* .step */}
+
+The screen is in portrait format by default. It has four orientations:[^6]
+
+| Orientation | Rotation |
+|---|---|
+| Normal (default) | None: portrait |
+| Left | 90 degrees clockwise |
+| Inverted | 180 degrees |
+| Right | 270 degrees clockwise |
+
+<Tabs syncKey="display-rotation">
+<TabItem label="Using the Desktop">
+
+From the Raspberry Pi menu, go to **Preferences** > **Control Centre** > **Screens**. Right-click the rectangle that stands for the Touch Display 2, usually labelled `DSI-1`. Select **Orientation**, then **Normal**, **Left**, **Inverted** or **Right**. Select **Apply**, then **OK** to keep the change, or **Cancel** to discard it.[^6]
+
+On the desktop, you don't need to change any touch settings.[^7]
+
+</TabItem>
+<TabItem label="Using the Console (Lite)">
+
+Without the desktop, rotate the screen in the kernel command line:
+
+```bash
+sudo nano /boot/firmware/cmdline.txt
+```
+
+The file has one line. Add this at the end of the line, after a space, then save and exit. Replace `<rotation-value>` with the degrees clockwise: `90`, `180` or `270`.[^6]
+
+```text
+video=DSI-1:720x1280@60,rotate=<rotation-value>
+```
+
+Keep everything on that one line: the kernel ignores anything after the first line.[^8] This rotates all connected displays, and only the text console. Programs that draw on the screen directly, such as the camera apps, don't follow it: use their own rotation options, if they have any.[^6]
+
+If you use touch without the desktop, set the touch input to match the rotation. Add the display's overlay with touch settings:[^7]
+
+```bash
+sudo nano /boot/firmware/config.txt
+```
+
+Add this line at the end, then save and exit:
+
+<Tabs syncKey="touch-display-2-size">
+<TabItem label="5-inch">
+
+```text
+dtoverlay=vc4-kms-dsi-ili9881-5inch,<settings>
+```
+
+</TabItem>
+<TabItem label="7-inch">
+
+```text
+dtoverlay=vc4-kms-dsi-ili9881-7inch,<settings>
+```
+
+</TabItem>
+</Tabs>
+
+Replace `<settings>` with one or more of these, separated by commas:[^7]
+
+| Setting | What it does |
+|---|---|
+| `invx` | Inverts the touch X axis (left/right) |
+| `invy` | Inverts the touch Y axis (up/down) |
+| `swapxy` | Swaps the touch X and Y axes (rotates 90 degrees logically) |
+
+For example, `invx,invy` inverts both axes.[^7] If the display is on the CAM/DISP 0 connector, also add `,dsi0` after the overlay's name, e.g. `dtoverlay=vc4-kms-dsi-ili9881-7inch,dsi0,invx,invy`.[^3]
+
+Reboot to apply the changes:
+
+```bash
+sudo reboot
+```
+
+After the reboot, the console is rotated. If a touch lands in the wrong place, change the settings and reboot again.
+
+</TabItem>
+</Tabs>
+
+[^1]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#features](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#features)
+[^2]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#autodetection](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#autodetection)
+[^3]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#connect-to-raspberry-pi](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#connect-to-raspberry-pi)
+[^4]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#on-screen-keyboard](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#on-screen-keyboard)
+[^5]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#troubleshooting](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#troubleshooting)
+[^6]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#change-display-orientation](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#change-display-orientation)
+[^7]: [https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#customise-touchscreen-settings](https://www.raspberrypi.com/documentation/accessories/touch-display-2.html#customise-touchscreen-settings)
+[^8]: [https://www.raspberrypi.com/documentation/computers/configuration.html#cmdline](https://www.raspberrypi.com/documentation/computers/configuration.html#cmdline)

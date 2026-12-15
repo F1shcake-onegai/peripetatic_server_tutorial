@@ -86,7 +86,7 @@ MkDocs linked every tab with the same label on the whole site. Starlight only li
 | `flash-tool` | Using Raspberry Pi Imager / Using Rufus (Windows) / Using dd (Linux / macOS) | 1 |
 | `second-interface` | Using a Plug-and-Play Wi-Fi Dongle / Using an ESP32 DevKit via GPIO | 4 (Student Kit) |
 | `esp-transport` | SPI / SDIO | 0, 4 (Student Kit) |
-| `hailort` | Using v5.1.1 (Raspberry Pi Official) / Using v5.3.0 (for newer models and htop monitoring) | 4 (School Server) |
+| `hailort` | Using v5.1.1 (Raspberry Pi Official) / Using v5.3.0 (for newer models and hailortcli monitor) | 4 (School Server) |
 | `kernel-fix` | Patching Driver Source / Downgrading Kernel (not recommended) | 4 (School Server) |
 | `website-upload` | Using git (Recommended) / Using scp | 7-a |
 

@@ -20,6 +20,11 @@ test('defaults: a sensor on its own', () => {
   assert.equal(value('waveshare-tilt.dout', 'pin'), '29');
 });
 
+test('defaults: a board on the header has the pin of its GPIO', () => {
+  assert.deepEqual([value('pimoroni-inky-impression-7in3.button-a', 'pin'), value('pimoroni-inky-impression-7in3.button-a', 'gpio')], ['29', '5']);
+  assert.deepEqual([value('waveshare-2in13-touch-epaper-hat.din', 'pin'), value('waveshare-2in13-touch-epaper-hat.din', 'gpio')], ['19', '10']);
+});
+
 test('typos fail the build', () => {
   assert.throws(() => defaultAssignment('nope.handshake'), /unknown device/);
   assert.throws(() => defaultAssignment(`${ESP}.handshak`), /unknown signal/);

@@ -1,0 +1,76 @@
+---
+title: "Camera Module 3"
+audience:
+  hw: rpi-camera-module-3
+---
+
+Camera Module 3 is a 12-megapixel camera with a Sony IMX708 sensor and autofocus.[^1] This page checks that the Pi detects it, takes a photo and records a short video, then takes a photo from Python.
+
+Connect the camera first, as described in [0. Hardware Preparation](../00-hardware/).
+
+Raspberry Pi OS comes with the camera apps, `rpicam-apps`.[^2] It detects the camera by itself, so you don't need to change any settings.[^3]
+
+## Check that the Pi detects the camera {/* .step */}
+
+```bash
+rpicam-hello --list-cameras
+```
+
+This lists the cameras the Pi has detected.[^4] The camera should be listed as camera `0`, with the name of its sensor: the line starts with `0 : imx708`.
+
+If no camera is listed, shut down the Pi, unplug its power, and check that the ribbon cable is fully and evenly inserted at both ends, with the metal contacts facing the right way.[^5]
+
+## Take a photo {/* .step */}
+
+```bash
+rpicam-still -n -o test.jpg
+```
+
+This saves a full-resolution photo as `test.jpg` in the current folder.[^6] `-n` turns off the preview window, so nothing is shown on a screen.[^7] If the Pi has a screen, you can leave out `-n` to see what the camera sees before it takes the photo.[^8]
+
+## Record a video {/* .step */}
+
+```bash
+rpicam-vid -n -t 10s --codec libav -o test.mp4
+```
+
+This records 10 seconds of video. `-t 10s` sets the length, and `--codec libav` saves the video as an MP4 file.[^9]
+
+## Take a photo from Python {/* .step */}
+
+Picamera2 is the Python library for Raspberry Pi cameras. It comes with Raspberry Pi OS and Raspberry Pi OS Lite.[^10]
+
+```bash
+nano photo.py
+```
+
+Add these lines, then save and exit:
+
+```python
+from picamera2 import Picamera2
+
+picam2 = Picamera2()
+picam2.start_and_capture_file("test.jpg", show_preview=False)
+```
+
+`start_and_capture_file` starts the camera, waits one second, saves the photo and returns. `show_preview=False` turns off the preview window, like `-n` does for `rpicam-still`.[^11]
+
+Run the script:
+
+```bash
+python3 photo.py
+```
+
+The script saves the photo as `test.jpg`, replacing the one from the previous step.
+
+[^1]: [https://www.raspberrypi.com/documentation/accessories/camera-module-3.html](https://www.raspberrypi.com/documentation/accessories/camera-module-3.html)
+[^2]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#rpicam-apps](https://www.raspberrypi.com/documentation/accessories/camera-software.html#rpicam-apps)
+[^3]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#configuration](https://www.raspberrypi.com/documentation/accessories/camera-software.html#configuration)
+[^4]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#list-cameras](https://www.raspberrypi.com/documentation/accessories/camera-software.html#list-cameras)
+[^5]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html](https://www.raspberrypi.com/documentation/accessories/camera-software.html)
+[^6]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#rpicam-still](https://www.raspberrypi.com/documentation/accessories/camera-software.html#rpicam-still)
+[^7]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#nopreview](https://www.raspberrypi.com/documentation/accessories/camera-software.html#nopreview)
+[^8]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#timeout](https://www.raspberrypi.com/documentation/accessories/camera-software.html#timeout)
+[^9]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#rpicam-vid](https://www.raspberrypi.com/documentation/accessories/camera-software.html#rpicam-vid)
+[^10]: [https://www.raspberrypi.com/documentation/accessories/camera-software.html#picamera2](https://www.raspberrypi.com/documentation/accessories/camera-software.html#picamera2)
+[^11]: [https://datasheets.raspberrypi.com/camera/picamera2-manual.pdf](https://datasheets.raspberrypi.com/camera/picamera2-manual.pdf)

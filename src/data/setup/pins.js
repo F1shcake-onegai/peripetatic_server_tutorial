@@ -8,6 +8,7 @@
 //   show: "pin" (physical header pin) or "gpio" (BCM GPIO number)
 import { DEVICES } from './devices.js';
 import { allocate, signalsOf } from './allocate.js';
+import { pinOfGpio } from './header.js';
 
 /** @typedef {import('./allocate.js').Assignment} Assignment */
 
@@ -27,10 +28,21 @@ export function defaultAssignment(key, catalog = DEVICES) {
   if (!dev) throw new Error(`Pin: unknown device "${id}" in "${key}"`);
   const mode = dev.modes ? Object.keys(dev.modes).find((m) => signalsOf(dev, m)?.some((s) => s.id === signalId)) : undefined;
   if (!signalsOf(dev, mode)?.some((s) => s.id === signalId)) throw new Error(`Pin: unknown signal "${signalId}" in "${key}"`);
-  const a = allocate({ board: 'rpi5', devices: [{ id, ...(mode ? { mode } : {}) }] }, catalog)
+  const found = allocate({ board: 'rpi5', devices: [{ id, ...(mode ? { mode } : {}) }] }, catalog)
     .assignments.find((x) => x.device === id && x.signal === signalId);
+  const a = found && withPin(found);
   if (!a || a.pin === undefined) throw new Error(`Pin: "${key}" has no header pin`);
   return a;
+}
+
+/**
+ * An assignment with its physical pin: a board on the header has only its GPIO, so its
+ * pin is the one that GPIO is on.
+ * @param {Assignment} a
+ * @returns {Assignment}
+ */
+export function withPin(a) {
+  return a.pin === undefined && a.how === 'header' && a.gpio !== undefined ? { ...a, pin: pinOfGpio(a.gpio) } : a;
 }
 
 /**

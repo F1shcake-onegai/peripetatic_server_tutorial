@@ -10,7 +10,7 @@
 // When another tab changes the setup, the page reloads.
 import { SETUP_KEY, load, safeLocalStorage, toSelection } from '../data/setup/store.js';
 import { allocate } from '../data/setup/allocate.js';
-import { formatPin } from '../data/setup/pins.js';
+import { formatPin, withPin } from '../data/setup/pins.js';
 
 /**
  * Hidden by the setup: inside a hidden <Only>, or in a tab the setup didn't choose (its
@@ -87,7 +87,7 @@ function fillPins() {
   const setup = load(safeLocalStorage());
   if (!setup) return;
   const result = allocate(toSelection(setup));
-  const byKey = new Map(result.assignments.filter((a) => a.pin !== undefined).map((a) => [`${a.device}.${a.signal}`, a]));
+  const byKey = new Map(result.assignments.map(withPin).filter((a) => a.pin !== undefined).map((a) => [`${a.device}.${a.signal}`, a]));
   /** @type {Set<Element>} */
   const changed = new Set();
   for (const el of /** @type {NodeListOf<HTMLElement>} */ (document.querySelectorAll('.pst-pin[data-pin]'))) {

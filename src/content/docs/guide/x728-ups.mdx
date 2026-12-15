@@ -1,0 +1,202 @@
+---
+title: "X728 UPS"
+audience:
+  hw: geekworm-x728
+---
+
+import Pin from '../../../components/Pin.astro';
+
+The X728 is an uninterruptible power supply (UPS) board for the Raspberry Pi. It powers the Pi through pins 2 and 4 of the GPIO header.[^1] While the power supply works, it charges its two 18650 batteries and passes the power on to the Pi. When the power supply fails, it switches the Pi over to battery power.[^2]
+
+Geekworm's x728-script lets the X728's power button and a command shut the Pi down safely.[^3] This page installs it, then reads the battery and detects a power loss.
+
+Mount the X728 first, as described in [0. Hardware Preparation](../00-hardware/).
+
+## Enable I2C {/* .step */}
+
+The X728's battery fuel gauge and its real-time clock (RTC) talk to the Pi over I2C.[^1]
+
+```bash
+sudo raspi-config
+```
+
+Go to **3 Interface Options** > **I5 I2C** and select **Yes**, then **OK** and **Finish**.[^4]
+
+Check that the Pi finds both chips:
+
+```bash
+sudo i2cdetect -y 1
+```
+
+The table shows `36` and `68`. 0x36 is the battery fuel gauge, 0x68 the RTC.[^3]
+
+## Download x728-script {/* .step */}
+
+```bash
+sudo apt install -y git gpiod
+cd ~
+git clone -b Trixie https://github.com/geekworm-com/x728-script
+cd x728-script
+chmod +x *.sh
+```
+
+`-b Trixie` downloads the version for Raspberry Pi OS Trixie. Keep the capital T. The scripts use the `gpiod` tools to read and set the X728's GPIOs.[^3]
+
+## Set the GPIO chip {/* .step */}
+
+On a Raspberry Pi 5, Geekworm's scripts need GPIO chip 4.[^3] Open the service file:
+
+```bash
+nano x728-pwr.service
+```
+
+In the `ExecStart=` line, the first number after `xPWR.sh` is the GPIO chip. Change it to `4`, so the line reads like this, then save and exit:
+
+```ini
+ExecStart=/usr/local/bin/xPWR.sh 4 ⟦geekworm-x728.shutdown:gpio⟧ ⟦geekworm-x728.boot:gpio⟧
+```
+
+The other two numbers are GPIO<Pin signal="geekworm-x728.shutdown" show="gpio" /> and GPIO<Pin signal="geekworm-x728.boot" show="gpio" />, which the X728 uses for power management.[^1]
+
+## Install the power button service {/* .step */}
+
+The `x728-pwr` service handles the power button and the safe shutdown.[^3]
+
+```bash
+sudo cp -f ./xPWR.sh /usr/local/bin/
+sudo cp -f x728-pwr.service /lib/systemd/system
+sudo systemctl daemon-reload
+sudo systemctl enable x728-pwr
+sudo systemctl start x728-pwr
+```
+
+Check that it runs:
+
+```bash
+systemctl status x728-pwr
+```
+
+It should show `active (running)`. The power button now works like this:[^1]
+
+| Button | What happens |
+|---|---|
+| Press and release | The Pi and the X728 turn on |
+| Hold for 1 to 2 seconds | The Pi reboots |
+| Hold for 3 to 7 seconds | The Pi shuts down safely |
+| Hold for more than 8 seconds | Forced shutdown |
+
+While the Pi shuts down, the blue LED blinks slowly. Then all LEDs turn off.[^3]
+
+## Add the x728off command {/* .step */}
+
+`xSoft.sh` shuts down the Pi and the X728 from the command line.[^3]
+
+```bash
+sudo cp -f ./xSoft.sh /usr/local/bin/
+nano ~/.bashrc
+```
+
+Add this line at the end, then save and exit:
+
+```bash
+alias x728off='sudo /usr/local/bin/xSoft.sh 4 ⟦geekworm-x728.button:gpio⟧'
+```
+
+`4` is the GPIO chip. GPIO<Pin signal="geekworm-x728.button" show="gpio" /> is the pin that the X728 V2.0 to V2.5 uses for this shutdown.[^3]
+
+Load the new command:
+
+```bash
+source ~/.bashrc
+```
+
+## Test the safe shutdown {/* .step */}
+
+```bash
+x728off
+```
+
+The Pi shuts down, then the X728 turns off.[^3] Press the power button to turn both on again.[^1]
+
+:::caution
+Shut down with `x728off` or the power button. After the `shutdown` command, the X728 keeps its power on.[^3]
+:::
+
+## Read the battery {/* .step */}
+
+The fuel gauge at 0x36 reports the battery voltage and charge. Geekworm's sample `x728-v2.x-bat.py` reads them with the Python `smbus` module.[^5] Install it with apt, which Raspberry Pi OS uses for system-wide Python modules:[^6]
+
+```bash
+sudo apt install -y python3-smbus
+```
+
+The sample also imports RPi.GPIO. Geekworm says RPi.GPIO isn't supported in kernel 6.6.x and recommends libgpiod.[^3] This script keeps only the sample's battery reading, which doesn't need RPi.GPIO:
+
+```bash
+mkdir -p ~/x728
+nano ~/x728/battery.py
+```
+
+Add these lines, then save and exit:
+
+```python
+import struct
+import smbus
+import time
+
+I2C_ADDR = 0x36
+
+def readVoltage(bus):
+    address = I2C_ADDR
+    read = bus.read_word_data(address, 2)
+    swapped = struct.unpack("<H", struct.pack(">H", read))[0]
+    voltage = swapped * 1.25 /1000/16
+    return voltage
+
+def readCapacity(bus):
+    address = I2C_ADDR
+    read = bus.read_word_data(address, 4)
+    swapped = struct.unpack("<H", struct.pack(">H", read))[0]
+    capacity = swapped/256
+    if capacity > 100:
+        capacity = 100
+    return capacity
+
+bus = smbus.SMBus(1)
+
+while True:
+    print("Voltage:%5.2fV" % readVoltage(bus))
+    print("Battery:%5i%%" % readCapacity(bus))
+    time.sleep(2)
+```
+
+Run it:
+
+```bash
+sudo python3 ~/x728/battery.py
+```
+
+It prints the battery voltage and charge every 2 seconds. Press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-c">C</kbd> to stop.
+
+While the batteries discharge, the four LEDs D1 to D4 on the X728 show the charge too: all four are on at 75% or more, and one goes off for each 25% less.[^1]
+
+## Detect a power loss {/* .step */}
+
+With the PLD jumper inserted, the X728 sets GPIO<Pin signal="geekworm-x728.pld" show="gpio" /> high when the power supply is lost, and low while it works.[^1] Watch it:
+
+```bash
+gpiomon -c 4 ⟦geekworm-x728.pld:gpio⟧
+```
+
+Unplug the X728's power supply. The Pi keeps running on the batteries, the red AC FAIL LED lights up,[^1] and `gpiomon` prints a line with `rising`. Plug it back in, and `gpiomon` prints a line with `falling`. Press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-c">C</kbd> to stop.
+
+If nothing appears, check that the PLD jumper is inserted.
+
+To remove x728-script later, run `./uninstall.sh` in `~/x728-script`.[^3]
+
+[^1]: [https://wiki.geekworm.com/X728-hardware](https://wiki.geekworm.com/X728-hardware)
+[^2]: [https://wiki.geekworm.com/X728](https://wiki.geekworm.com/X728)
+[^3]: [https://wiki.geekworm.com/X728-script](https://wiki.geekworm.com/X728-script)
+[^4]: [https://www.raspberrypi.com/documentation/computers/configuration.html#i2c](https://www.raspberrypi.com/documentation/computers/configuration.html#i2c)
+[^5]: [https://github.com/geekworm-com/x728-script/blob/main/sample/x728-v2.x-bat.py](https://github.com/geekworm-com/x728-script/blob/main/sample/x728-v2.x-bat.py)
+[^6]: [https://www.raspberrypi.com/documentation/computers/os.html#install-python-packages-using-apt](https://www.raspberrypi.com/documentation/computers/os.html#install-python-packages-using-apt)
