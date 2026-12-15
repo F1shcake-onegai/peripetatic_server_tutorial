@@ -49,7 +49,7 @@ sudo dpkg -i hailo_gen_ai_model_zoo_5.1.1_arm64.deb
 ```
 
 </TabItem>
-<TabItem label="Using v5.3.0 (for newer models and htop monitoring)">
+<TabItem label="Using v5.3.0 (for newer models and hailortcli monitor)">
 
 v5.3.0 is Hailo's own release. It adds the `qwen3:1.7b` model.[^2]
 
@@ -198,6 +198,24 @@ sudo hailortcli fw-control identify
 
 The output shows `Firmware Version: 5.3.0 (release,app)`.
 
+To monitor the AI HAT+ 2, run:
+
+```bash
+sudo hailortcli monitor
+```
+
+The output is a table of the AI HAT+ 2's stats, updated every second:[^4]
+
+| Column | Shows |
+|---|---|
+| `NNC Utilization (%)` | How busy the neural network core is |
+| `CPU Utilization (%)` | How busy the AI HAT+ 2's own processor is |
+| `RAM Utilization (%)`, `RAM Usage (MB)` | How much of the AI HAT+ 2's memory is in use |
+| `On Die Temperature (C)` | The chip's temperature |
+| `On Die Voltage (mV)` | The chip's voltage |
+
+To watch a model at work, run it in another terminal while you chat with the model in the next steps. Press `Ctrl+C` to stop.
+
 </TabItem>
 </Tabs>
 
@@ -296,3 +314,4 @@ Open WebUI can take up to a minute to start. Press <kbd class="key-control">Ctrl
 [^1]: [https://www.raspberrypi.com/documentation/computers/ai.html](https://www.raspberrypi.com/documentation/computers/ai.html)
 [^2]: [https://forums.raspberrypi.com/viewtopic.php?p=2372481#p2372481](https://forums.raspberrypi.com/viewtopic.php?p=2372481#p2372481)
 [^3]: [https://forums.raspberrypi.com/viewtopic.php?p=2386551#p2386551](https://forums.raspberrypi.com/viewtopic.php?p=2386551#p2386551)
+[^4]: [https://github.com/hailo-ai/hailort/blob/v5.3.0/hailort/hailortcli/hailo_monitor/accelerator_monitor.cpp](https://github.com/hailo-ai/hailort/blob/v5.3.0/hailort/hailortcli/hailo_monitor/accelerator_monitor.cpp)

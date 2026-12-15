@@ -26,6 +26,10 @@ Insert the microSD card into your computer's card slot, or into a USB card reade
 
 ## Launch Raspberry Pi Imager {/* .step */}
 
+- **Windows:** open **Raspberry Pi Imager** from the Start menu. If Windows asks for administrator permission (User Account Control), select **Yes**.
+- **macOS:** open **Raspberry Pi Imager** from **Applications** (or Spotlight). If macOS asks to confirm opening a downloaded app, select **Open**.
+- **Linux (x86_64):** if it is not already open from Step 1, run `./imager_*_amd64.AppImage` in the terminal.
+
 ## Select the device {/* .step */}
 
 On the **Device** tab, select your Raspberry Pi model, then select **Next**.
@@ -85,10 +89,308 @@ When the **Done** tab appears, select **Finish** and remove the microSD card.
 </TabItem>
 <TabItem label="Using Rufus (Windows)">
 
+Rufus is a portable Windows utility for writing disk images to removable drives.[^2] Unlike Raspberry Pi Imager, it writes the raw image without pre-configuring a hostname, user account, Wi-Fi or SSH.
+
+## Download Rufus {/* .step */}
+
+Download the latest version of Rufus from [https://rufus.ie/](https://rufus.ie/).[^2] Either the standard (`rufus-*.exe`) or portable (`rufus-*p.exe`) executable works; Rufus runs directly without installing.
+
+## Download the Raspberry Pi OS image {/* .step */}
+
+Download the Raspberry Pi OS image (`.img.xz`) for your Raspberry Pi from [https://www.raspberrypi.com/software/operating-systems/](https://www.raspberrypi.com/software/operating-systems/).[^3]
+
+You do not need to extract the `.img.xz` file. Rufus reads `.xz`-compressed disk images directly.[^4]
+
+<details>
+<summary>What OS do I need to install?</summary>
+
+If you have a Raspberry Pi 4, 4B, etc., and want the benefit of a graphical interface, choose **Raspberry Pi OS with desktop** (64-bit).
+
+If you have a Raspberry Pi Zero 2 W, or wish to run it as a headless server, choose **Raspberry Pi OS Lite** (64-bit).
+
+For other devices, choose the one with the corresponding architecture.
+
+</details>
+
+## Insert the microSD card {/* .step */}
+
+Insert the microSD card into your computer's card slot, or into a USB card reader connected to the computer.
+
+## Launch Rufus {/* .step */}
+
+Double-click the downloaded `rufus-*.exe` file. When Windows asks for administrator permission (User Account Control), select **Yes**. If Rufus asks whether to check for updates online, select **Yes** or **No**.
+
+## Select the storage {/* .step */}
+
+Under **Device**, select your microSD card. Identify the card by its size and drive letter to avoid erasing the wrong drive.
+
+:::tip[Card not listed?]
+Rufus hides internal drives and some USB card readers by default. If your microSD card does not appear under **Device**, expand **Show advanced drive properties** and check **List USB Hard Drives**.[^4]
+:::
+
+## Select the image {/* .step */}
+
+Under **Boot selection**, select **SELECT**, then browse to and open the downloaded `.img.xz` file.
+
+Rufus recognizes the raw disk image and automatically greys out the partition scheme and formatting options, since the image already contains its own partitions.
+
+:::tip[Verify the download (optional)]
+Select the checkmark button next to **SELECT** to compute the file's SHA-256 checksum, then compare it against the SHA-256 listed on the Raspberry Pi OS downloads page.[^3][^4]
+:::
+
+## Write the image {/* .step */}
+
+Select **START**. When Rufus warns that all data on the card will be destroyed, select **OK** to proceed.
+
+This process will take a few minutes based on the speed of the card reader you are using. Wait until the status bar turns green and shows **READY**.
+
+## Finish {/* .step */}
+
+Select **CLOSE**, safely eject the microSD card from Windows, and remove it.
+
+:::note[First-time setup and headless use]
+Because Rufus writes the image without customization, Raspberry Pi OS will ask you to set up a username, password, locale and Wi-Fi on first boot using a connected keyboard and monitor.[^1]
+
+If you want to boot the Pi headless (without a keyboard or monitor), use the **Using Raspberry Pi Imager** tab instead, or pre-configure the image before first boot by editing the `cloud-init` files (`user-data` and `network-config`) on the `bootfs` partition.[^5]
+:::
+
 </TabItem>
 <TabItem label="Using dd (Linux / macOS)">
+
+`dd` writes a raw disk image directly to a storage device from the terminal.[^6] Like Rufus, it writes the raw image without pre-configuring a hostname, user account, Wi-Fi or SSH.
+
+## Download the Raspberry Pi OS image {/* .step */}
+
+Download the Raspberry Pi OS image (`.img.xz`) for your Raspberry Pi from [https://www.raspberrypi.com/software/operating-systems/](https://www.raspberrypi.com/software/operating-systems/).[^3]
+
+<details>
+<summary>What OS do I need to install?</summary>
+
+If you have a Raspberry Pi 4, 4B, etc., and want the benefit of a graphical interface, choose **Raspberry Pi OS with desktop** (64-bit).
+
+If you have a Raspberry Pi Zero 2 W, or wish to run it as a headless server, choose **Raspberry Pi OS Lite** (64-bit).
+
+For other devices, choose the one with the corresponding architecture.
+
+</details>
+
+:::tip[Verify the download (optional)]
+Compare the file's SHA-256 checksum against the one listed on the Raspberry Pi OS downloads page:[^3]
+
+- **Linux:** `sha256sum <image>.img.xz`
+- **macOS:** `shasum -a 256 <image>.img.xz`
+:::
+
+## Decompress the image {/* .step */}
+
+`dd` writes the uncompressed `.img` file, so it is required to decompress the `.img.xz` archive first.[^7] Replace `<image>.img.xz` with your downloaded file name.
+
+<Tabs syncKey="host-os">
+<TabItem label="Linux">
+
+```bash
+xz -dk <image>.img.xz
+```
+
+`-d` decompresses the file and `-k` keeps the original `.img.xz` archive.
+
+</TabItem>
+<TabItem label="macOS">
+
+If you have `xz` installed (for example, via Homebrew with `brew install xz`), run:
+
+```bash
+xz -dk <image>.img.xz
+```
+
+Otherwise, decompress it with macOS's built-in Python:
+
+```bash
+python3 -c "import lzma, shutil
+with lzma.open('<image>.img.xz', 'rb') as src, open('<image>.img', 'wb') as dst:
+    shutil.copyfileobj(src, dst)"
+```
 
 </TabItem>
 </Tabs>
 
+## Insert the microSD card and find its device name {/* .step */}
+
+Insert the microSD card into your computer's card slot, or into a USB card reader connected to the computer.
+
+<Tabs syncKey="host-os">
+<TabItem label="Linux">
+
+Run `lsblk` before and after inserting the card to see which new device appears:[^8]
+
+```bash
+lsblk
+```
+
+Identify the card by its size (for example, `/dev/sdb` or `/dev/mmcblk0`). Use the whole-disk name (`/dev/sdX` or `/dev/mmcblk0`), not a partition name (`/dev/sdb1` or `/dev/mmcblk0p1`).
+
+</TabItem>
+<TabItem label="macOS">
+
+Run `diskutil list` before and after inserting the card to see which new `(external, physical)` disk appears:
+
+```bash
+diskutil list
+```
+
+Identify the card by its size (for example, `/dev/disk4`). Use the whole-disk identifier (`/dev/diskN`), not a partition slice (`/dev/disk4s1`).
+
+</TabItem>
+</Tabs>
+
+## Unmount the microSD card {/* .step */}
+
+Unmount any automatically mounted partitions on the card so the OS is not writing to it while `dd` runs. Do not remove the card.
+
+<Tabs syncKey="host-os">
+<TabItem label="Linux">
+
+Replace `/dev/sdX` with your card's device name (for an `mmcblk` card reader, use `/dev/mmcblk0p?*`):
+
+```bash
+sudo umount /dev/sdX?*
+```
+
+If `umount` says nothing is mounted, continue to the next step.
+
+</TabItem>
+<TabItem label="macOS">
+
+Replace `/dev/diskN` with your card's disk identifier:
+
+```bash
+diskutil unmountDisk /dev/diskN
+```
+
+</TabItem>
+</Tabs>
+
+## Write the image {/* .step */}
+
+:::caution[Warning]
+`dd` overwrites the target device immediately without asking for confirmation. Double-check the `of=` path before running the command, because choosing the wrong device will erase that drive.
+:::
+
+<Tabs syncKey="host-os">
+<TabItem label="Linux">
+
+Replace `<image>.img` and `/dev/sdX` with your decompressed image file and card device:
+
+```bash
+sudo dd if=<image>.img of=/dev/sdX bs=4M conv=fsync status=progress
+```
+
+`bs=4M` writes in 4 MB chunks for speed, `conv=fsync` flushes all data to the card before exiting, and `status=progress` prints live progress.[^6]
+
+</TabItem>
+<TabItem label="macOS">
+
+Replace `<image>.img` and `/dev/rdiskN` with your decompressed image file and card number, using `rdisk` (raw disk) instead of `disk` for faster writes:
+
+```bash
+sudo dd if=<image>.img of=/dev/rdiskN bs=4m
+sync
+```
+
+macOS's `dd` does not support `status=progress` or `conv=fsync`. Press <kbd class="key-control">Ctrl</kbd>+<kbd class="key-t">T</kbd> while `dd` is running to check progress, and wait for `sync` to finish.
+
+</TabItem>
+</Tabs>
+
+This process will take a few minutes based on the speed of the card reader you are using.
+
+## Finish {/* .step */}
+
+<Tabs syncKey="host-os">
+<TabItem label="Linux">
+
+Once `dd` returns to the prompt, run `sync` to make sure all buffered writes have finished, then remove the microSD card:
+
+```bash
+sync
+```
+
+</TabItem>
+<TabItem label="macOS">
+
+Eject the disk, then remove the microSD card:
+
+```bash
+diskutil eject /dev/diskN
+```
+
+</TabItem>
+</Tabs>
+
+:::note[First-time setup and headless use]
+Because `dd` writes the image without customization, Raspberry Pi OS will ask you to set up a username, password, locale and Wi-Fi on first boot using a connected keyboard and monitor.[^1]
+
+If you want to boot the Pi headless (without a keyboard or monitor), use the **Using Raspberry Pi Imager** tab instead, or pre-configure the image before first boot by editing the `cloud-init` files (`user-data` and `network-config`) on the `bootfs` partition.[^5]
+:::
+
+</TabItem>
+</Tabs>
+
+## Troubleshooting
+
+### The screen goes black after boot
+
+With a generic HDMI adapter, the image sometimes shows and sometimes doesn't. Typically, the screen shows everything while the Pi runs its checks and loads during boot, then turns black as soon as the desktop appears, or the login text on Raspberry Pi OS Lite.
+
+It is common that a generic adapter will only send video to a monitor without sending the monitor's information to the connected device. The Pi then thinks no monitor is connected, so it stops sending a picture. Try these fixes in order:
+
+1. **Force the HDMI output.** In a terminal (or over SSH), open `/boot/firmware/cmdline.txt`:
+
+    ```bash
+    sudo nano /boot/firmware/cmdline.txt
+    ```
+
+    The file has one line. Add this at the end of the line, after a space, then save and exit:
+
+    ```text
+    video=HDMI-A-1:1920x1080@60D
+    ```
+
+    This sets the HDMI output to 1920 x 1080 at 60 Hz.[^9] The `D` turns the output on even when the Pi doesn't detect a monitor.[^10] Keep everything on one single line, since anything on a second line will be ignored.[^11]
+
+    Reboot to apply it:
+
+    ```bash
+    sudo reboot
+    ```
+
+2. **Change the graphics driver.** If the screen still turns black, it might be a driver issue. In the terminal, open `/boot/firmware/config.txt`:
+
+    ```bash
+    sudo nano /boot/firmware/config.txt
+    ```
+
+    Change `dtoverlay=vc4-kms-v3d` to `dtoverlay=vc4-fkms-v3d`, then save and exit.[^12]
+
+    Reboot to apply it:
+
+    ```bash
+    sudo reboot
+    ```
+
+3. **Replace the adapter or the cable.** If neither fix works, one of them might be faulty.
+
+Another route is to read the microSD card with an adapter on a computer. After you plug it in, a partition called `bootfs` should pop up. Both `cmdline.txt` and `config.txt` are at the root of the partition.
+
 [^1]: [https://www.raspberrypi.com/documentation/computers/getting-started.html](https://www.raspberrypi.com/documentation/computers/getting-started.html)
+[^2]: [https://rufus.ie/](https://rufus.ie/)
+[^3]: [https://www.raspberrypi.com/software/operating-systems/](https://www.raspberrypi.com/software/operating-systems/)
+[^4]: [https://github.com/pbatard/rufus/wiki/FAQ](https://github.com/pbatard/rufus/wiki/FAQ)
+[^5]: [https://www.raspberrypi.com/documentation/computers/configuration.html](https://www.raspberrypi.com/documentation/computers/configuration.html)
+[^6]: [https://www.gnu.org/software/coreutils/manual/html_node/dd-invocation.html](https://www.gnu.org/software/coreutils/manual/html_node/dd-invocation.html)
+[^7]: [https://tukaani.org/xz/](https://tukaani.org/xz/)
+[^8]: [https://man7.org/linux/man-pages/man8/lsblk.8.html](https://man7.org/linux/man-pages/man8/lsblk.8.html)
+[^9]: [https://www.raspberrypi.com/documentation/computers/configuration.html#display-settings](https://www.raspberrypi.com/documentation/computers/configuration.html#display-settings)
+[^10]: [https://docs.kernel.org/fb/modedb.html](https://docs.kernel.org/fb/modedb.html)
+[^11]: [https://www.raspberrypi.com/documentation/computers/configuration.html#cmdline](https://www.raspberrypi.com/documentation/computers/configuration.html#cmdline)
+[^12]: [https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm/boot/dts/overlays/README](https://github.com/raspberrypi/linux/blob/rpi-6.18.y/arch/arm/boot/dts/overlays/README)
